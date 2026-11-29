@@ -3,8 +3,8 @@
     "repo": "lablup/mlxcel",
     "ref": "main",
     "dir": "docs",
-    "commit": "25b82c0aed1cf2d1aec6b39de7ae7b62c74f322e",
-    "commitDate": "2026-11-28T11:06:44Z"
+    "commit": "506ef099d15a9a5f7c332518de2408167bb2946a",
+    "commitDate": "2026-11-29T04:37:08Z"
   },
   "files": [
     {
@@ -17,7 +17,7 @@
       "name": "architecture.md",
       "slug": "architecture",
       "title": "Architecture overview",
-      "size": 17018
+      "size": 16904
     },
     {
       "name": "audio-preprocessing.md",
@@ -29,7 +29,7 @@
       "name": "benchmarks.md",
       "slug": "benchmarks",
       "title": "Benchmarks",
-      "size": 116816
+      "size": 117172
     },
     {
       "name": "block-diffusion.md",
@@ -53,7 +53,7 @@
       "name": "CONTINUOUS_BATCHING.md",
       "slug": "CONTINUOUS_BATCHING",
       "title": "Continuous batching and disaggregated serving",
-      "size": 101813
+      "size": 101857
     },
     {
       "name": "dense-prediction.md",
@@ -68,6 +68,12 @@
       "size": 57762
     },
     {
+      "name": "docker.ko.md",
+      "slug": "docker.ko",
+      "title": "Docker에서 mlxcel 실행하기",
+      "size": 19956
+    },
+    {
       "name": "embeddings.md",
       "slug": "embeddings",
       "title": "Embeddings and reranking APIs and CLI",
@@ -77,7 +83,7 @@
       "name": "environment-variables.md",
       "slug": "environment-variables",
       "title": "Environment variables",
-      "size": 312232
+      "size": 320930
     },
     {
       "name": "sparse-paged-decode.md",
@@ -89,7 +95,7 @@
       "name": "gelu-call-sites.md",
       "slug": "gelu-call-sites",
       "title": "GELU call sites and the upstream activation each one ports",
-      "size": 81573
+      "size": 81721
     },
     {
       "name": "image-generation.md",
@@ -101,7 +107,13 @@
       "name": "installation.md",
       "slug": "installation",
       "title": "Installation",
-      "size": 117990
+      "size": 122101
+    },
+    {
+      "name": "kubernetes.ko.md",
+      "slug": "kubernetes.ko",
+      "title": "Kubernetes에서 mlxcel 실행하기",
+      "size": 21441
     },
     {
       "name": "kv-contents-reproducer-spec.md",
@@ -113,7 +125,7 @@
       "name": "llama-server-compat.md",
       "slug": "llama-server-compat",
       "title": "llama-server compatibility boundary (b10621)",
-      "size": 158821
+      "size": 160444
     },
     {
       "name": "macos-memory.md",
@@ -131,7 +143,7 @@
       "name": "README.md",
       "slug": "README",
       "title": "mlxcel documentation layout",
-      "size": 9750
+      "size": 10096
     },
     {
       "name": "adding-models.md",
@@ -182,22 +194,34 @@
       "size": 12652
     },
     {
+      "name": "docker.md",
+      "slug": "docker",
+      "title": "Running mlxcel in Docker",
+      "size": 16905
+    },
+    {
+      "name": "kubernetes.md",
+      "slug": "kubernetes",
+      "title": "Running mlxcel on Kubernetes",
+      "size": 18048
+    },
+    {
       "name": "server-features.md",
       "slug": "server-features",
       "title": "Server features and deployment guide",
-      "size": 28990
+      "size": 31083
     },
     {
       "name": "speculative-acceptance.md",
       "slug": "speculative-acceptance",
       "title": "Speculative-decoding acceptance rules",
-      "size": 23588
+      "size": 24076
     },
     {
       "name": "supported-models.md",
       "slug": "supported-models",
       "title": "Supported models",
-      "size": 369243
+      "size": 383997
     },
     {
       "name": "temperature-0-block-history-flip.md",
@@ -227,13 +251,13 @@
       "name": "turbo-kv-cache.md",
       "slug": "turbo-kv-cache",
       "title": "TurboQuant KV cache",
-      "size": 61150
+      "size": 63692
     },
     {
       "name": "decisions.md",
       "slug": "decisions",
       "title": "Typed decisions API and CLI",
-      "size": 25340
+      "size": 38184
     },
     {
       "name": "vision-model-scope.md",
