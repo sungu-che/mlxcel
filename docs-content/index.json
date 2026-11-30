@@ -3,8 +3,8 @@
     "repo": "lablup/mlxcel",
     "ref": "main",
     "dir": "docs",
-    "commit": "506ef099d15a9a5f7c332518de2408167bb2946a",
-    "commitDate": "2026-11-29T04:37:08Z"
+    "commit": "7ee005eea01b241b5daac57962c8ac97fa8ef9d0",
+    "commitDate": "2026-11-30T13:00:59Z"
   },
   "files": [
     {
@@ -53,13 +53,13 @@
       "name": "CONTINUOUS_BATCHING.md",
       "slug": "CONTINUOUS_BATCHING",
       "title": "Continuous batching and disaggregated serving",
-      "size": 101857
+      "size": 101871
     },
     {
       "name": "dense-prediction.md",
       "slug": "dense-prediction",
       "title": "Dense prediction",
-      "size": 23327
+      "size": 28657
     },
     {
       "name": "distributed.md",
@@ -71,7 +71,7 @@
       "name": "docker.ko.md",
       "slug": "docker.ko",
       "title": "Docker에서 mlxcel 실행하기",
-      "size": 19956
+      "size": 21540
     },
     {
       "name": "embeddings.md",
@@ -83,7 +83,7 @@
       "name": "environment-variables.md",
       "slug": "environment-variables",
       "title": "Environment variables",
-      "size": 320930
+      "size": 324909
     },
     {
       "name": "sparse-paged-decode.md",
@@ -95,7 +95,7 @@
       "name": "gelu-call-sites.md",
       "slug": "gelu-call-sites",
       "title": "GELU call sites and the upstream activation each one ports",
-      "size": 81721
+      "size": 82154
     },
     {
       "name": "image-generation.md",
@@ -107,13 +107,13 @@
       "name": "installation.md",
       "slug": "installation",
       "title": "Installation",
-      "size": 122101
+      "size": 122786
     },
     {
       "name": "kubernetes.ko.md",
       "slug": "kubernetes.ko",
       "title": "Kubernetes에서 mlxcel 실행하기",
-      "size": 21441
+      "size": 21804
     },
     {
       "name": "kv-contents-reproducer-spec.md",
@@ -185,7 +185,7 @@
       "name": "responses-api.md",
       "slug": "responses-api",
       "title": "OpenAI Responses API subset (`/v1/responses`)",
-      "size": 65374
+      "size": 65410
     },
     {
       "name": "python-client.md",
@@ -197,19 +197,19 @@
       "name": "docker.md",
       "slug": "docker",
       "title": "Running mlxcel in Docker",
-      "size": 16905
+      "size": 18271
     },
     {
       "name": "kubernetes.md",
       "slug": "kubernetes",
       "title": "Running mlxcel on Kubernetes",
-      "size": 18048
+      "size": 18369
     },
     {
       "name": "server-features.md",
       "slug": "server-features",
       "title": "Server features and deployment guide",
-      "size": 31083
+      "size": 31565
     },
     {
       "name": "speculative-acceptance.md",
@@ -221,7 +221,7 @@
       "name": "supported-models.md",
       "slug": "supported-models",
       "title": "Supported models",
-      "size": 383997
+      "size": 394568
     },
     {
       "name": "temperature-0-block-history-flip.md",
@@ -251,19 +251,19 @@
       "name": "turbo-kv-cache.md",
       "slug": "turbo-kv-cache",
       "title": "TurboQuant KV cache",
-      "size": 63692
+      "size": 63704
     },
     {
       "name": "decisions.md",
       "slug": "decisions",
       "title": "Typed decisions API and CLI",
-      "size": 38184
+      "size": 38122
     },
     {
       "name": "vision-model-scope.md",
       "slug": "vision-model-scope",
       "title": "Vision model scope",
-      "size": 14382
+      "size": 14828
     },
     {
       "name": "webui-integration-matrix.md",
