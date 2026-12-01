@@ -3,8 +3,8 @@
     "repo": "lablup/mlxcel",
     "ref": "main",
     "dir": "docs",
-    "commit": "7ee005eea01b241b5daac57962c8ac97fa8ef9d0",
-    "commitDate": "2026-11-30T13:00:59Z"
+    "commit": "b675735437e95123eca468162e2ac20142752795",
+    "commitDate": "2026-12-01T17:15:53Z"
   },
   "files": [
     {
@@ -29,7 +29,7 @@
       "name": "benchmarks.md",
       "slug": "benchmarks",
       "title": "Benchmarks",
-      "size": 117172
+      "size": 117933
     },
     {
       "name": "block-diffusion.md",
@@ -65,13 +65,13 @@
       "name": "distributed.md",
       "slug": "distributed",
       "title": "Distributed inference",
-      "size": 57762
+      "size": 57755
     },
     {
       "name": "docker.ko.md",
       "slug": "docker.ko",
       "title": "Docker에서 mlxcel 실행하기",
-      "size": 21540
+      "size": 21529
     },
     {
       "name": "embeddings.md",
@@ -83,7 +83,7 @@
       "name": "environment-variables.md",
       "slug": "environment-variables",
       "title": "Environment variables",
-      "size": 324909
+      "size": 327122
     },
     {
       "name": "sparse-paged-decode.md",
@@ -107,13 +107,13 @@
       "name": "installation.md",
       "slug": "installation",
       "title": "Installation",
-      "size": 122786
+      "size": 128867
     },
     {
       "name": "kubernetes.ko.md",
       "slug": "kubernetes.ko",
       "title": "Kubernetes에서 mlxcel 실행하기",
-      "size": 21804
+      "size": 21780
     },
     {
       "name": "kv-contents-reproducer-spec.md",
@@ -191,25 +191,25 @@
       "name": "python-client.md",
       "slug": "python-client",
       "title": "Python client",
-      "size": 12652
+      "size": 12670
     },
     {
       "name": "docker.md",
       "slug": "docker",
       "title": "Running mlxcel in Docker",
-      "size": 18271
+      "size": 18259
     },
     {
       "name": "kubernetes.md",
       "slug": "kubernetes",
       "title": "Running mlxcel on Kubernetes",
-      "size": 18369
+      "size": 18344
     },
     {
       "name": "server-features.md",
       "slug": "server-features",
       "title": "Server features and deployment guide",
-      "size": 31565
+      "size": 32394
     },
     {
       "name": "speculative-acceptance.md",
@@ -221,7 +221,7 @@
       "name": "supported-models.md",
       "slug": "supported-models",
       "title": "Supported models",
-      "size": 394568
+      "size": 413795
     },
     {
       "name": "temperature-0-block-history-flip.md",
