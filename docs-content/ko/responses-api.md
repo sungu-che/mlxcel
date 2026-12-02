@@ -23,6 +23,8 @@ OpenAI Responses의 모든 기능을 완전히 구현한 것은 아닙니다.
 | `src/server/routes/responses_background_stream.rs` | 해당 로그의 SSE 리더: 스트리밍 create와 `GET ...?stream=true`. |
 | `src/server/responses_compaction.rs` | Compaction capsule, replay, 선택, 요약 핵심 로직. |
 | `src/server/routes/responses_compact.rs` | `POST /v1/responses/compact` 핸들러. |
+| `src/server/mcp/` | MCP 서버 구성, stdio JSON-RPC 클라이언트, 런타임, 승인 레지스트리. |
+| `src/server/routes/responses_mcp.rs`, `responses_mcp_loop.rs`, `responses_mcp_round.rs` | `POST /v1/responses`의 서버 측 MCP 도구 루프. |
 
 ## 구현된 엔드포인트
 
@@ -77,17 +79,17 @@ with client.responses.stream(
 | `model` | 필수 | 서버가 허용하는, 로드된 모델의 별칭/경로와 일치해야 합니다. |
 | `input` | 지원 | 문자열 또는 타입이 지정된 입력 항목 배열. |
 | `instructions` | 지원 | system 스타일 메시지로 앞에 추가됩니다. `previous_response_id`를 통해 상속되지 않습니다. |
-| `tools` | function 전용 | `{"type":"function", ...}`만 허용됩니다. |
+| `tools` | function, `mcp` 옵트인 | `{"type":"function", ...}`는 항상 허용됩니다. `{"type":"mcp", ...}`는 서버가 `--mcp-tools`로 실행될 때 허용됩니다. [MCP 도구](#mcp-도구-서버-측-도구-루프)를 참조하십시오. |
 | `tool_choice` | 지원 | `auto`, `none`, `required` 또는 이름이 지정된 함수. `required`와 이름 지정 형식은 단순히 허용되는 것이 아니라 강제됩니다. [Tool choice 강제](#tool-choice-강제)를 참조하십시오. |
 | `parallel_tool_calls` | 허용 | 기존 tool-call 처리로 전달됩니다. |
 | `text.format` | 부분집합 지원 | `text`와 `json_schema` 형태는 기존 구조화 출력 코드를 통해 처리됩니다. |
-| `reasoning` | 부분집합 지원 | `reasoning.effort`는 변경 없이 그대로 반환되며 chat-completions `reasoning_effort`와 동일한 템플릿 제어에 반영됩니다. `none`, `off`, `disabled`, `false`, `0`(앞뒤 공백 제거 후 대소문자 구분 없음)은 `enable_thinking`을 비활성화하고, 그 외 값은 thinking을 활성화하며 `reasoning_effort`로 그대로 전달되거나, 로드된 템플릿이 읽는 식별자가 `reasoning_strength`이면 그것으로 전달됩니다. 도출된 제어는 서버 전체 템플릿 기본값을 키별로 재정의합니다. `summary`는 계속 모델/런타임에 따라 달라집니다. |
+| `reasoning` | 부분집합 지원 | `reasoning.effort`는 변경 없이 그대로 반환되며 chat-completions `reasoning_effort`와 동일한 템플릿 제어에 반영됩니다. `none`, `off`, `disabled`, `false`, `0`(앞뒤 공백 제거 후 대소문자 구분 없음)은 `enable_thinking`을 비활성화하고, 그 외 값은 thinking을 활성화하며 `reasoning_effort`로 그대로 전달되거나, 로드된 템플릿이 읽는 식별자가 `reasoning_strength`이면 그것으로 전달됩니다. 도출된 제어는 서버 전체 템플릿 기본값을 키별로 재정의합니다. 가중치 안에서 reasoning effort로 조향되는 모델(Raon-1 mini, [지원 모델](supported-models.md) 참조)의 경우 `reasoning.effort`는 모델에도 전달되며 그 수준(`none`, `low`, `medium`, `high`, `xhigh`, `max`) 중 하나여야 합니다. 다른 값은 이 집합과 함께 400을 반환합니다. `summary`는 계속 모델/런타임에 따라 달라집니다. |
 | `conversation` | 지원 | 문자열 id 또는 `{ "id": "..." }`. 인메모리 대화 저장소를 사용합니다. |
 | `previous_response_id` | 지원 | 저장된 이전 입력/출력 항목을 복원합니다. `conversation`과 함께 사용할 수 없습니다. |
 | `store` | 지원 | 기본값은 `true`이며, `false`이면 저장을 건너뜁니다. 백그라운드 응답에는 응답 저장소가 필요하며, `false`이면 최종 객체는 `--responses-background-ephemeral-ttl-secs` 동안 폴링으로 계속 읽을 수 있습니다. |
 | `stream` | 지원 | 타입이 지정된 SSE 이벤트를 스트리밍합니다. |
 | `max_output_tokens` | 지원 | 0보다 커야 합니다. |
-| `max_tool_calls` | 지원 | 생성되는 function-call 항목 수의 소프트 상한. |
+| `max_tool_calls` | 지원 | 생성되는 function-call 항목 수의 소프트 상한. MCP 도구 루프에서는 실행되는 MCP 호출 수를 제한하며, 더 많이 요청하는 응답은 이유 `max_tool_calls`와 함께 `incomplete`로 끝납니다. |
 | `temperature`, `top_p`, `top_logprobs` | 부분집합 지원 | chat-completions 샘플링 필드로 매핑됩니다. |
 | `metadata` | 지원 | 최대 16개 항목. |
 | `prompt_cache_key` | 허용 | 프롬프트 캐시 처리 경로로 전달됩니다. |
@@ -115,6 +117,8 @@ Phase 1은 다음과 같은 타입 지정 항목을 지원합니다.
 ```
 
 `compaction` 항목은 `POST /v1/responses/compact`가 반환하는 capsule입니다. replay 방식은 [대화 compaction](#대화-compaction)을 참조하십시오.
+
+MCP 도구 루프는 네 가지를 더 추가합니다. `mcp_approval_response`(승인 요청에 대한 답변이며 `--mcp-tools`에서만 허용됨), 그리고 루프 자체의 출력 항목으로 이력으로 다시 전송되는 `mcp_list_tools`, `mcp_call`, `mcp_approval_request`입니다. replay된 `mcp_call`은 저장된 결과를 가진 function call로 렌더링되며 다시 실행되지 않습니다. [MCP 도구](#mcp-도구-서버-측-도구-루프)를 참조하십시오.
 
 `developer` 역할은 `system`과 동일하게 취급됩니다. Reasoning 입력 항목은 허용되어 전달됩니다. 텍스트 내용은 버퍼링되어 뒤따르는 assistant 턴의 병렬 `reasoning` 필드에 첨부됩니다. `message.get('reasoning')`을 렌더링하는 채팅 템플릿(예: Gemma 4)은 그 위치에서 이를 받습니다. `preserve_thinking` kwarg는 이 필드가 rolling-checkpoint 제거 과정에서 살아남는지 여부를 제어합니다. `false`(프롬프트 캐시가 켜져 있지 않은 경우의 기본값)이면 이전 턴의 reasoning을 인라인 `<think>` 블록과 함께 제거하고, `true`이면 유지합니다.
 
@@ -205,13 +209,14 @@ Phase 1은 다음과 같은 이벤트를 내보냅니다.
 - `response.reasoning_text.done`
 - `response.completed` (취소 호출이나 클라이언트 연결 끊김으로 멈춘 스트림도 이 이벤트로 끝납니다. 이때 `response.status`는 `cancelled`이고 `completed_at`은 null이므로, 클라이언트는 `status`를 확인해야 합니다)
 - `mlx.compaction.started`, `mlx.compaction.completed` (MLX 확장. 자동 compaction 이후에만 발생. [자동 compaction](#자동-compaction) 참조)
+- `response.mcp_list_tools.in_progress` / `.completed` / `.failed`, `response.mcp_call.in_progress` / `.completed` / `.failed`, `response.mcp_call_arguments.delta` / `.done` ([MCP 도구 루프](#mcp-도구-서버-측-도구-루프)에서만 발생)
 - 오류 경로의 실패/미완료/오류 이벤트
 
 Reasoning은 message 항목보다 앞선 `reasoning` 출력 항목 안에서 `response.reasoning_text.delta` 이벤트로 스트리밍되며, `output_text`로는 절대 전송되지 않습니다. 이는 채팅 템플릿이 열린 thinking 블록을 미리 시작하는 경우(예: `<think>\n`으로 끝나는 generation 프롬프트)에도 마찬가지입니다. 이 경우 모델은 닫는 마커만 작성하며, 비스트리밍 분리와 마찬가지로 스트림은 reasoning 항목 안에서 시작됩니다.
 
 Harmony(GPT-OSS) 응답은 tool call 유무와 관계없이 `analysis` 채널을 동일한 `reasoning` 출력 항목으로 드러내며, `usage.output_tokens_details.reasoning_tokens`는 그 reasoning 텍스트의 토큰 수로 스트리밍과 비스트리밍 요청에서 동일합니다. 여러 analysis 또는 `<think>` 구간은 두 응답 모드 모두에서 같은 스트리밍 필터를 통해 누적되며, 파서가 추가하는 구분자나 누락된 뒤쪽 구간이 없습니다. reasoning이 없는 응답에서는 0입니다.
 
-Function call은 `/v1/chat/completions`가 점진적으로 스트리밍하는 형식(Hermes / Qwen JSON, Mistral `[ARGS]` 및 JSON 리스트, Llama 3 JSON, Qwen3-Coder XML. `docs/server-features.md` 참조)에 대해 생성되는 동안 스트리밍됩니다. 호출의 이름이 완성되면 열려 있는 reasoning 또는 message 항목이 닫히고 `status: "in_progress"`와 빈 `arguments`를 가진 `function_call` 항목이 추가되며, 이후 `response.function_call_arguments.delta` 이벤트가 인자 조각을 실어 나릅니다. 생성이 끝나면 `response.function_call_arguments.done`과 `response.output_item.done`이 신뢰할 수 있는 파싱된 인자를 담고, 호출은 완료된 응답에서도 스트리밍된 `call_id`를 유지합니다. tool call을 파싱하는 스트리밍 요청에서 `response.completed`(그리고 `previous_response_id`를 위해 저장되는 사본)는 스트림이 보낸 항목들로 만들어집니다. 같은 항목 id와 `output_index` 순서, 각 message 구간은 자신만의 `message` 항목(호출 앞뒤의 산문은 두 항목), function call은 스트리밍된 `fc_` id, `call_id`, 파싱된 인자를 갖고, `output_text`는 message 구간들을 이어 붙인 것입니다. 스트리머가 조각 처리 중 panic하면 이를 격리하고 나머지 인자는 최종 파싱에서 전달됩니다. 비스트리밍 응답은 변하지 않습니다. Hermes, Granite, Mistral, Llama 3에서 객체 `arguments`는 재직렬화한 것이 아니라 모델이 출력한 원본 JSON 텍스트입니다. 최종 파싱이 확인하지 못한 스트리밍 호출은 응답 id와 함께 `warn` 수준으로 기록되고 `incomplete`로 닫히며, 이후 파싱된 호출은 별도 항목으로 내보내집니다. 다른 형식은 이전처럼 생성 이후 호출마다 `output_item.added` 하나, 인자 delta 하나, `.done`, `output_item.done`을 내보냅니다.
+Function call은 `/v1/chat/completions`가 점진적으로 스트리밍하는 형식(Hermes / Qwen JSON, Mistral `[ARGS]` 및 JSON 리스트, Llama 3 JSON, Qwen3-Coder XML, DeepSeek-V4 DSML. `docs/server-features.md` 참조)에 대해 생성되는 동안 스트리밍됩니다. 호출의 이름이 완성되면 열려 있는 reasoning 또는 message 항목이 닫히고 `status: "in_progress"`와 빈 `arguments`를 가진 `function_call` 항목이 추가되며, 이후 `response.function_call_arguments.delta` 이벤트가 인자 조각을 실어 나릅니다. 생성이 끝나면 `response.function_call_arguments.done`과 `response.output_item.done`이 신뢰할 수 있는 파싱된 인자를 담고, 호출은 완료된 응답에서도 스트리밍된 `call_id`를 유지합니다. tool call을 파싱하는 스트리밍 요청에서 `response.completed`(그리고 `previous_response_id`를 위해 저장되는 사본)는 스트림이 보낸 항목들로 만들어집니다. 같은 항목 id와 `output_index` 순서, 각 message 구간은 자신만의 `message` 항목(호출 앞뒤의 산문은 두 항목), function call은 스트리밍된 `fc_` id, `call_id`, 파싱된 인자를 갖고, `output_text`는 message 구간들을 이어 붙인 것입니다. 스트리머가 조각 처리 중 panic하면 이를 격리하고 나머지 인자는 최종 파싱에서 전달됩니다. 비스트리밍 응답은 변하지 않습니다. Hermes, Granite, Mistral, Llama 3에서 객체 `arguments`는 재직렬화한 것이 아니라 모델이 출력한 원본 JSON 텍스트입니다. 최종 파싱이 확인하지 못한 스트리밍 호출은 응답 id와 함께 `warn` 수준으로 기록되고 `incomplete`로 닫히며, 이후 파싱된 호출은 별도 항목으로 내보내집니다. 다른 형식은 이전처럼 생성 이후 호출마다 `output_item.added` 하나, 인자 delta 하나, `.done`, `output_item.done`을 내보냅니다.
 
 ## 백그라운드 모드
 
@@ -444,7 +449,7 @@ data: {"type":"mlx.compaction.completed","sequence_number":3,"response_id":"resp
 Hermes / Qwen(`<tool_call>`), Mistral Nemo(`[TOOL_CALLS]`), Llama 3(`<|python_tag|>`
 또는 `"parameters":`). 이 경우 호출은 도구 스키마로 만든 구조화 출력 문법을 통해 강제되며,
 응답에는 `finish_reason: "tool_calls"`와 함께 선언된 함수에 대한 호출(`function_call` 출력 항목)이 담깁니다.
-JSON 와이어 형식이 없는 템플릿(ATEM, Gemma 4, Qwen3-Coder 및 GLM 같은 XML 방언, Kimi K2, pythonic)은
+JSON 와이어 형식이 없는 템플릿(ATEM, Gemma 4, Qwen3-Coder 및 GLM 같은 XML 방언, DeepSeek-V4 DSML, Kimi K2, pythonic)은
 지시문과 좁혀진 도구 목록만 받으며, 강제된 선택이 호출 없이 끝나면 `warn` 수준으로 기록됩니다.
 문법 엔진이 표현할 수 없는 도구 스키마는 요청을 실패시키는 대신 동일한 지시문 전용 경로로 폴백합니다.
 
@@ -453,11 +458,156 @@ JSON 와이어 형식이 없는 템플릿(ATEM, Gemma 4, Qwen3-Coder 및 GLM 같
 강제된 `tool_choice`는 `json_schema` 타입의 `text.format`과 함께 사용할 수 없습니다.
 두 제약이 각각 생성 전체를 차지하려 하기 때문에 요청은 400을 반환합니다.
 
+## MCP 도구 (서버 측 도구 루프)
+
+`--mcp-tools`를 사용하면 `mlxcel-server`(및 `mlxcel serve`)는 운영자가 구성한 stdio [MCP](https://modelcontextprotocol.io) 서버를 시작하고, `/v1/responses` 요청이 OpenAI의 내장 `mcp` 도구를 통해 해당 서버의 도구를 사용할 수 있게 합니다. 루프는 서버가 직접 실행합니다. 모델 턴, 도구 호출, 도구 결과, 다음 모델 턴이 모델이 답하거나 제한에 걸려 멈출 때까지 반복됩니다. `/v1/chat/completions`는 변하지 않으며 도구를 실행하지 않습니다.
+
+이 기능은 기본적으로 꺼져 있습니다. MCP 서버는 서버의 권한으로 실행되는 자식 프로세스이므로, 활성화하기 전에 [보안](#보안)을 읽으십시오.
+
+### 구성
+
+```bash
+mlxcel-server -m <model> --mcp-tools --mcp-servers-config mcp.json
+```
+
+`mcp.json`은 Cursor 호환 형식(llama-server가 같은 두 플래그에 허용하는 형식)을 사용합니다.
+
+```json
+{
+  "mcpServers": {
+    "files": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/srv/data"], "env": {"LOG_LEVEL": "warn"}}
+  }
+}
+```
+
+| 플래그 | 기본값 | 의미 |
+|------|---------|---------|
+| `--mcp-tools` | off | 루프를 활성화합니다. 필수: 이것 없이 `--mcp-servers-config`, `--mcp-servers-json` 또는 `LLAMA_ARG_MCP_SERVERS_CONFIG` / `LLAMA_ARG_MCP_SERVERS_JSON` 변수를 쓰면 시작에 실패하므로, llama.cpp 배포에서 상속된 변수가 프로세스를 시작하는 일은 없습니다. 이 옵트인에는 환경 변수가 없습니다. |
+| `--mcp-servers-config <PATH>` | 없음 | 서버 집합이 담긴 파일. |
+| `--mcp-servers-json <JSON>` | 없음 | 같은 문서를 인라인으로 전달. 둘 중 하나만 전달하십시오. |
+| `--mcp-max-tool-rounds <N>` | 8 | 한 응답에서 MCP 호출이 실행되거나 거부되는 모델 턴 수. 거부된 호출(예: `store: false` 요청에서 승인이 필요한 호출)도 라운드를 소모합니다. |
+| `--mcp-tool-timeout <SECONDS>` | 30 | 도구 호출 한 번과 서버 시작 한 번의 제한 시간. |
+| `--mcp-max-output-bytes <BYTES>` | 65536 | 도구 호출 한 번이 모델에 넘길 수 있는 텍스트 크기. |
+
+문서는 모델이 로드되기 전, 시작 시 엄격하게 파싱됩니다. stdio 서버만 허용됩니다. 항목은 `command`(필수), `args`, `env`, 선택적으로 `"type": "stdio"`로 구성됩니다. `url`, `headers`, `transport`, 다른 `type`, 또는 알 수 없는 키가 있는 항목은 서버 이름을 명시한 메시지와 함께 시작에 실패합니다. 서버 이름은 `A-Z a-z 0-9 _ - .` 문자로 1~64자이며, 최대 32개 서버가 허용됩니다.
+
+각 서버는 모델이 로드된 뒤 시작되고 그 도구가 나열됩니다. 시작하지 못하거나 도구를 나열하지 못한 서버는 다른 서버나 프로세스를 멈추지 않습니다. `warn` 수준으로 기록되며, 그 서버를 지정한 요청은 `error`가 있고 해당 서버의 도구는 없는 `mcp_list_tools` 항목을 받고, 그 요청이 서버를 다시 시작합니다. 종료되었거나, 시간 초과되었거나, 너무 크거나 잘못된 메시지를 보낸 자식은 종료되고 이를 필요로 하는 다음 호출이 새로 시작합니다. 한 서버에 대한 호출은 한 번에 하나씩 실행되며, 서버가 다른 호출을 끝내기를 `--mcp-tool-timeout`보다 오래 기다린 호출은 전송되지 않고 실패합니다. 동시에 최대 `--max-queue-depth`개의 도구 루프 응답이 실행되며(각각은 도구를 기다리는 동안 워커 스레드 하나를 점유합니다), 하나 더 오면 503을 받습니다.
+
+루프는 단일 노드의 단일 채팅 모델 로드를 필요로 합니다. 라우터 모드(`--models-dir`, `--models-preset`, 또는 모델 없는 `--webui`), `-m` 없는 `--image-model`, 그리고 모든 분산 실행(1보다 큰 `--tp-size`, `--pp-layers`, `--pp-auto`, `--pp-peer`, `--distributed-config`, `router`를 포함한 `--node-role`, `--peers`, `--prefill-peers`, `--decode-peers`, `--serving-bind`)은 해당 서버 경로가 MCP 런타임을 갖고 있지 않으므로, 충돌하는 플래그를 명시한 한 줄 메시지와 함께 시작 시 `--mcp-tools`를 거부합니다.
+
+### 요청
+
+```bash
+curl -s http://127.0.0.1:8080/v1/responses -H 'content-type: application/json' -d '{
+  "model": "<model>",
+  "input": "How many files are in /srv/data?",
+  "tools": [{"type": "mcp", "server_label": "files", "allowed_tools": ["list_directory"], "require_approval": "never"}]
+}'
+```
+
+| `mcp` 도구 필드 | 처리 |
+|------------------|----------|
+| `server_label` | 필수. 구성된 서버를 지정해야 하며, 아니면 400. 레이블은 요청당 한 번만 나올 수 있습니다. |
+| `allowed_tools` | 선택. 도구 이름 배열 또는 `{"tool_names": [...]}`. 이 도구들만 모델에 제공됩니다. 다른 필터 키(`read_only`)는 400을 반환합니다. |
+| `require_approval` | `"always"`, `"never"`, 또는 `{"never": {"tool_names": [...]}, "always": {"tool_names": [...]}}`. 생략하면 OpenAI와 같이 `"always"`입니다. 객체 형식에서 어느 키에도 없거나 두 키 모두에 있는 도구는 승인이 필요합니다. |
+| `server_description` | 허용되며 무시됩니다. |
+| `server_url`, `connector_id`, `headers`, `authorization` | 400. 시작 시 구성된 서버만 사용할 수 있으며, stdio 서버는 구성 항목의 `env`에서 자격 증명을 받습니다. |
+
+허용된 도구는 서버의 `description`과 `inputSchema`와 함께 function 도구로 모델에 제공됩니다. 도구는 이름만으로 지정되므로, 선언된 두 서버가 모두 제공하거나 클라이언트 `function` 도구와도 겹치는 이름은 400을 반환합니다. 한쪽을 `allowed_tools`로 제한하십시오. `tool_choice`(MCP 도구인 이름 지정 함수 포함)는 첫 번째 모델 턴에만 적용되며 이후 턴은 `auto`를 사용합니다. `max_output_tokens`는 각 모델 턴에 적용됩니다.
+
+`--mcp-tools`가 꺼져 있으면 `mcp` 도구나 `mcp_approval_response` 항목은 플래그를 명시한 메시지와 함께 400을 반환합니다. `background: true`와 `context_management`는 `mcp` 도구와 함께 사용할 수 없습니다(400).
+
+### 출력 항목
+
+```jsonc
+"output": [
+  {"type": "mcp_list_tools", "id": "mcpl_...", "server_label": "files", "tools": [{"name": "list_directory", "description": "...", "input_schema": {...}}]},
+  {"type": "mcp_call", "id": "mcp_...", "server_label": "files", "name": "list_directory", "arguments": "{\"path\":\"/srv/data\"}", "output": "a.txt\nb.txt", "error": null, "status": "completed"},
+  {"type": "message", "id": "msg_...", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": "There are 2 files."}]}
+]
+```
+
+- `mcp_list_tools`는 선언된 서버마다 한 번 나타납니다. 단, `previous_response_id`로 이어지는 체인에 이미 해당 레이블의 항목이 있으면 나타나지 않습니다.
+- `mcp_call`은 호출 하나를 보고합니다. 성공하면 `output`은 도구의 텍스트이고 `status`는 `completed`입니다. 실패했거나, 거부되었거나, 실행되지 않은 호출은 `output: null`, `error`에 이유, `status`는 `failed`(제한에 걸려 멈춘 경우 `incomplete`)입니다. 승인을 거쳐 해결된 호출에는 `approval_request_id`가 있습니다.
+- 클라이언트 `function` 도구를 호출하는 모델 턴은 루프가 없을 때처럼 `function_call` 항목을 생성하고 응답을 끝냅니다. 같은 턴에서 승인이 필요 없는 MCP 호출은 이미 실행되었으며, 그 결과는 클라이언트가 `previous_response_id`와 `function_call_output`으로 이어갈 때 replay됩니다.
+- `usage`는 응답의 모든 모델 턴을 합산합니다. `usage.mcp`(mlxcel 확장이며 도구 루프 응답에만 존재)는 루프가 수행한 작업과 적용된 제한을 보고합니다: `tool_rounds`, `tool_calls`, `failed_tool_calls`, `truncated_outputs`, `max_tool_rounds`, `tool_timeout_ms`, `max_output_bytes`.
+
+스트리밍은 같은 항목을 보냅니다. 각 `mcp_call`은 `response.output_item.added`, `response.mcp_call.in_progress`, `response.mcp_call_arguments.delta`, `response.mcp_call_arguments.done`, 이어서 `response.mcp_call.completed` 또는 `response.mcp_call.failed`, 그리고 `response.output_item.done`이며, 실행되지 않은 호출은 `in_progress`를 건너뜁니다. 각 `mcp_list_tools`는 `response.output_item.added`, `response.mcp_list_tools.in_progress`, `.completed` 또는 `.failed`, 그리고 `response.output_item.done`입니다. message와 reasoning 텍스트는 모든 모델 턴에서 평소처럼 스트리밍됩니다. 인자는 모델 턴이 끝난 뒤 하나의 delta로 도착하며(도구 루프 응답의 `function_call` 항목도 마찬가지), `response.completed`는 스트림이 완료한 항목을 정확히 그대로 나열합니다. 비스트리밍 응답은 같은 이벤트 시퀀스로 만들어집니다.
+
+### 제한과 실패
+
+| 상황 | 결과 |
+|-----------|--------|
+| 모델이 `--mcp-max-tool-rounds` 라운드 이후에도 MCP 도구를 요청함 | 호출은 실행되지 않으며(`status: "incomplete"`와 `error`가 있는 `mcp_call` 항목), 응답은 `status: "incomplete"`, `incomplete_details.reason: "max_tool_rounds"`로 끝납니다. |
+| 요청의 `max_tool_calls`보다 많은 MCP 호출(resume 시 실행되는 승인된 호출 포함) | 동일하며 이유는 `max_tool_calls`입니다. |
+| 한 모델 턴이 16개를 넘는 MCP 호출을 요청하고 요청에 `max_tool_calls`가 없음 | 처음 16개는 실행되고 나머지는 실행되지 않으며(`status: "incomplete"`와 `error`가 있는 `mcp_call` 항목), 응답은 이유 `max_tool_calls`와 함께 `incomplete`로 끝납니다. 턴당 16회 호출 상한은 고정이며 요청에 `max_tool_calls`가 없을 때만 적용됩니다. |
+| 모델 턴이 `max_output_tokens`에 도달함 | 그 턴의 호출은 실행되지 않으며, `incomplete`, 이유 `max_output_tokens`. |
+| 도구 호출이 `--mcp-tool-timeout`을 초과함 | 자식이 종료되고, 해당 `mcp_call`의 `error`는 "MCP server did not answer within N ms"입니다. |
+| `--mcp-tool-timeout` 이후에도 서버가 다른 호출로 계속 바쁨 | 호출은 전송되지 않으며, 해당 `mcp_call`의 `error`는 "MCP server stayed busy with other calls for N ms"입니다. |
+| 호출 중 자식이 종료되거나 출력을 닫음 | 해당 `mcp_call`의 `error`는 "MCP server exited or closed its output before answering"입니다. |
+| 자식이 JSON-RPC 2.0이 아닌 줄을 씀 | 자식이 종료되고, 해당 `mcp_call`은 잘못된 메시지를 보고합니다. |
+| 결과 텍스트가 `--mcp-max-output-bytes`보다 김 | 텍스트는 상한에서 잘리고 `[output truncated at N bytes]`로 표시되며, `usage.mcp.truncated_outputs`가 이를 집계합니다. |
+| JSON-RPC 메시지 하나가 상한의 4배에 64 KiB를 더한 크기보다 큼 | 버퍼링 없이 거부되고, 자식이 종료되며, 해당 `mcp_call`은 크기 제한을 보고합니다. |
+| 도구가 `isError: true`를 반환함 | 해당 `mcp_call`은 도구의 텍스트를 `error`로 갖습니다. |
+| 모델의 인자가 JSON 객체가 아님 | 호출은 전송되지 않으며, `error`가 그 사실을 알립니다. |
+
+처음 세 행을 제외한 모든 행에서 실패는 호출 하나에 속합니다. 모델은 그 호출의 결과로 `Tool call failed: <error>`를 받고 루프는 계속되므로 응답은 여전히 완료됩니다. 실패한 호출은 재시도되지 않습니다. 클라이언트 연결 끊김이나 `POST /v1/responses/{id}/cancel`은 단계 사이와 단계 도중에 루프를 멈춥니다.
+
+### 승인
+
+호출에 승인이 필요하면 응답은 호출을 실행하는 대신 `mcp_approval_request` 항목으로 끝납니다.
+
+```jsonc
+{"type": "mcp_approval_request", "id": "mcpr_...", "server_label": "files", "name": "delete_file", "arguments": "{\"path\":\"/srv/data/a.txt\"}"}
+```
+
+클라이언트는 그 응답에서 이어지고 `mcp` 도구 선언을 반복하는 새 요청으로 답합니다.
+
+```json
+{
+  "model": "<model>",
+  "previous_response_id": "resp_...",
+  "tools": [{"type": "mcp", "server_label": "files"}],
+  "input": [{"type": "mcp_approval_response", "approval_request_id": "mcpr_...", "approve": true}]
+}
+```
+
+- `approve: true`이면 서버는 모델이 생성했을 때 저장해 둔 인자로 호출을 실행합니다. 답변에는 인자가 없으며, 클라이언트가 보내는 어떤 것도 실행 내용을 바꾸지 않습니다. 결과로 나오는 `mcp_call` 항목에는 `approval_request_id`가 설정되고 루프는 계속됩니다.
+- `approve: false`이면 아무것도 실행되지 않으며, 모델은 호출이 거부되었다고(선택적 `reason`과 함께) 전달받고 계속합니다.
+- 승인은 일회용입니다. `previous_response_id`가 가리키는 응답의 대기 중 요청이 아닌 id에 대한 답변, 두 번 보낸 답변, `previous_response_id`가 없는 답변은 400을 반환합니다.
+- 대기 중인 요청이 여러 개인 응답은 모두를 한 요청에서 답해야 하며, 답하지 않고는 이어갈 수 없습니다(400).
+- 답변하는 요청은 같은 `server_label`의 `mcp` 도구를 선언해야 하고, 그 `allowed_tools`는 여전히 해당 도구를 허용해야 합니다(그렇지 않으면 400).
+- 답변을 수집할 수 없으면 호출은 실행되지 않고 거부됩니다. `store: false`이거나, 응답 저장소가 비활성화되었거나, `conversation`을 사용하는 요청에서는 승인이 필요한 호출이 `error`가 있는 `mcp_call`이 되고 모델은 그것 없이 계속합니다.
+
+대기 중인 승인은 응답 저장소 옆의 메모리에 있습니다. 재시작 후에는 유지되지 않으며, 저장된 응답이 제거된(`--responses-store-max-entries`, 바이트 예산, 또는 TTL로) 승인은 더 이상 답할 수 없습니다.
+
+### 보안
+
+- **기본적으로 꺼짐, 명시적 옵트인.** 명령줄에 `--mcp-tools`가 없으면 아무것도 시작되지 않습니다.
+- **열린 리스너에서는 시작 거부.** `--mcp-tools`를 쓸 때 리스너가 비루프백 TCP 주소이고 API 키(`--api-key`, `--api-key-file`)가 구성되지 않았으면 시작에 실패합니다. 루프백 주소와 Unix 도메인 소켓은 키 없이 허용됩니다. 이 검사는 자식이 시작되기 전, 모델이 로드되기 전에 실행됩니다. `/v1/responses`에 닿을 수 있는 모든 호출자가 구성된 서버를 동작시킬 수 있으므로, 리스너를 로컬로 유지하거나 인증을 걸고, 그 호출자에게 사용을 허용할 도구의 서버만 구성하십시오.
+- **자격 증명을 명령줄에 넣지 마십시오.** `--mcp-servers-json`은 `env` 자격 증명을 포함한 문서 전체를 프로세스 인자에 넣으며, 다른 로컬 사용자가 이를 읽을 수 있습니다. 서버 사용자만 읽을 수 있는 파일과 함께 `--mcp-servers-config`를 사용하는 것이 좋습니다. `--help`는 두 `LLAMA_ARG_MCP_SERVERS_*` 변수의 값을 출력하지 않습니다.
+- **셸 없음, 상속되는 비밀 없음.** 서버는 `command`와 `args`로 직접 시작되며 셸을 거치지 않습니다. 환경은 비워진 뒤 짧은 허용 목록(`PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_ALL`, `LC_CTYPE`, `TMPDIR`, `TZ`, `TERM`, 그리고 Windows 대응 변수)과 항목 자신의 `env`로 다시 구성됩니다. API 키, 액세스 토큰, 서버의 모든 `MLXCEL_*` / `LLAMA_*` 변수는 전달되지 않으며, 자격 증명이 필요한 서버는 자신의 `env` 항목에서 받습니다.
+- **도구 출력은 신뢰할 수 없는 텍스트입니다.** 크기가 제한되어 도구 결과로 모델에 전달됩니다. 서버는 이를 파싱하거나 그에 따라 동작하지 않습니다. 그래도 도구 결과가 모델을 조종할 수 있으므로(prompt injection), `require_approval`의 기본값이 `always`입니다.
+- **제한된 읽기.** 자식의 stdout은 메시지당 바이트 상한 아래에서 읽히고 stderr는 4 KiB 링 버퍼로 비워지므로, 서버가 mlxcel의 메모리를 키우거나 가득 찬 파이프에서 막힐 수 없습니다.
+- **로그.** 도구 인자와 출력은 기록되지 않습니다. 도구 이름, 서버 레이블, 소요 시간, 성공 여부는 `debug` 수준으로 기록되며, 실패한 자식의 stderr 끝부분은 `debug`에만 기록됩니다.
+- 이 기능으로 `/tools` 엔드포인트, 일반 URL 프록시, 셸 도구, 파일 시스템 도구는 추가되지 않습니다.
+
+### 제한 사항
+
+- stdio 서버는 시작 시에만 구성됩니다. 요청별 `server_url`, HTTP 및 SSE 전송은 구현되어 있지 않습니다.
+- 승인 resume은 재시작 후 유지되지 않습니다(인메모리 저장소).
+- `background: true`와 `context_management`는 `mcp` 도구와 함께 거부됩니다.
+- Responses 고유의 `tool_choice` 형식 `{"type": "mcp", ...}`는 파싱되지 않으므로, 이름 지정 함수를 사용하십시오.
+- 도구의 `text` 콘텐츠만 모델에 전달되며, 이미지, 오디오, 리소스 part는 `[image content omitted]` 같은 자리 표시자로 대체됩니다.
+- 단일 모델 서버 전용(라우터 모드 없음).
+
 ## 지원되지 않는 도구 타입
 
-function 도구만 허용됩니다. `web_search`, `file_search`, `computer_use_preview`, `code_interpreter`,
-`image_generation`, `mcp`, `custom`, `apply_patch`, `function_shell` 같은 내장/외부 도구 타입은
-400 응답을 반환합니다. `mlxcel`은 Responses API에서 외부 도구를 실행하지 않습니다.
+function 도구는 항상 허용되며, 내장 `mcp` 도구는 서버가 `--mcp-tools`로 실행될 때 허용됩니다
+([MCP 도구](#mcp-도구-서버-측-도구-루프) 참조). 이 옵션이 없으면 `mcp` 도구는 해당 플래그를 알려 주는
+메시지와 함께 400을 반환합니다. 나머지 내장/외부 도구 타입(`web_search`, `file_search`,
+`computer_use_preview`, `code_interpreter`, `image_generation`, `custom`, `apply_patch`,
+`function_shell`)은 400 응답을 반환합니다.
 
 ## OpenAI 전체 API와의 차이점
 
@@ -465,6 +615,6 @@ function 도구만 허용됩니다. `web_search`, `file_search`, `computer_use_p
 
 - 백그라운드 응답은 재시작 시 사라지며, 이벤트 스트림은 전체가 아니라 바이트 예산까지만 보관됩니다;
 - input-items 페이지네이션 엔드포인트 없음;
-- 내장 도구 또는 MCP 커넥터 실행 없음;
+- `mcp`를 제외한 내장 도구 없음. `mcp`는 시작 시 구성된 stdio 서버로 제한됩니다(`server_url`, 커넥터 없음);
 - 디스크에 영속화되는 응답 저장소 없음;
 - 업로드 저장소를 통한 `input_file` 수집 또는 `file_id` 해석 없음.

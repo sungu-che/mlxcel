@@ -82,6 +82,7 @@
 | `reason` | 의미 |
 |----------|---------|
 | `no_mtp_dispatch` | 서버에 MTP speculative 디스패치가 없습니다. drafter가 제공되지 않았거나 drafter가 다른 종류의 speculative로 해석되었습니다. B=1 MTP burst가 실행되지 않으므로 `mtp_enabled`는 `false`입니다. |
+| `dflash_dispatch` | 서버가 DFlash 종류의 페어링을 서빙합니다(예: 번들된 DSpark drafter를 쓰는 Inkling 2, `--draft-model`이 타깃 디렉터리로 설정됨). 적응형 정책은 MTP burst만 관리하므로 아무것도 프로파일링되지 않고 `mtp_enabled`는 `false`이지만, `target`, `drafter`, `hardware`, `block_size`는 DFlash 페어링을 가리키며 블록 대 체인 정확성 프로브는 통과했습니다. 프로브가 거부된 DFlash 페어링은 대신 `exactness_declined`를 보고합니다. |
 | `adaptive_disabled` | `MLXCEL_MTP_ADAPTIVE`가 꺼져 있어 측정도 영속화도 이루어지지 않습니다. 대신 B=1 burst를 결정하는 것은 `MLXCEL_ENABLE_MTP_B1`이 함께 설정된 경우(운영자 고정), 그렇지 않으면 하드웨어별 정적 게이트입니다. `mtp_enabled`는 둘 중 결정한 쪽을 보고합니다. |
 | `worker_not_ready` | 아직 어떤 배치 워커도 정책 상태를 게시하지 않았습니다. 모델이 아직 로딩 중이며 일시적인 상태입니다. 모든 워커 변형은 시작 시 게시하며, MTP 경로가 아예 없는 레거시 단일 시퀀스(`--no-batch`) 워커와 OpenXLA 워커도 `worker_not_ready`를 정상 상태로 남겨 두는 대신 즉시 `no_mtp_dispatch`를 게시합니다. `mtp_enabled`는 `null`입니다. |
 

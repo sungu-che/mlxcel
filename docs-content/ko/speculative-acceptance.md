@@ -43,10 +43,12 @@ Modified rejection sampling(Leviathan et al. 2023, Chen et al. 2023)은 이 상�
 |------|--------------------|-------------------|
 | 엔진의 토큰 전용 루프에서의 `PromptLookupDrafter`(`mlxcel generate --prompt-lookup`) | greedy argmax (무손실) | **sampler-match** (무손실이며 여기서는 수용 최적) |
 | 서버 스케줄러에서의 `PromptLookupDrafter`(`--draft-kind prompt-lookup`, 동일한 `Engine::verify_round`) | greedy argmax (무손실) | **sampler-match** (무손실이며 여기서는 수용 최적) |
-| 엔진의 토큰 전용 루프에서의 `FullModelDrafter`(`mlxcel generate --draft-model <ordinary model>`, `mlxcel-server --draft-model <ordinary model>`, #2757) | greedy argmax. 프로브 게이트 없음. plain decode와 바이트 단위로 동일하지 않음(prompt lookup과 같은 부류이며 같은 스트림. [오프라인 라우팅](#offline-routing) 참고) | **sampler-match** (무손실): drafter는 자신의 argmax를 제안하고, target의 추출이 결정 |
+| 엔진의 토큰 전용 루프에서의 `FullModelDrafter`(`mlxcel generate --draft-model <ordinary model>`, `mlxcel-server --draft-model <ordinary model>`, #2757) | greedy argmax. 프로브 게이트 없음. plain decode와 바이트 단위로 동일하지 않음(prompt lookup과 같은 부류이며 같은 스트림. [오프라인 라우팅](#offline-routing) 참고. MLA 계열에는 옵트인 정확 블록이 있으며 [패밀리별 토큰 전용 verify 블록](#token-only-verify-blocks-per-family) 참고) | **sampler-match** (무손실): drafter는 자신의 argmax를 제안하고, target의 추출이 결정 |
 | Gemma 4 MTP 라운드 루프 | argmax (여기서는 무손실) | argmax-against-argmax (**편향됨**) |
 | DFlash 라운드 루프(Qwen 3.5 DFlash drafter) | argmax (여기서는 무손실) | argmax-against-argmax (**편향됨**) |
 | DFlash 라운드 루프(LFM2 DSpark drafter) | argmax (여기서는 무손실, 프로브 게이트) | 클래식 디코드로 전환 |
+| DFlash 라운드 루프(dense Qwen3 또는 Llama target의 Speculators 또는 OpenBMB DSpark drafter, #3261) | argmax (여기서는 무손실, 프로브 게이트) | 오프라인에서는 거부, 서버에서는 클래식 디코드로 전환 |
+| DFlash 라운드 루프(Inkling 2 번들 DSpark drafter, #3374) | argmax (여기서는 무손실, 프로브 게이트) | 오프라인에서는 거부, 서버에서는 클래식 디코드로 전환 |
 | DFlash 라운드 루프(Muse Glimmer assistant drafter) | argmax (여기서는 무손실, 프로브 게이트) | argmax-against-argmax (**편향됨**) |
 
 이 페이지에서 "클래식 디코드"는 speculative하지 않은 일반 디코딩을 뜻합니다. MTP와 DFlash verify 경로는 샘플러와 관계없이 `argmax_per_position` / `argmax_logits_to_array`로 target 토큰을 선택하며, 이들의 drafter는 추출에 사용한 분포 없이 토큰 id만 반환합니다(`Drafter::draft_block`은 `Vec<i32>`를 반환). 이들을 무손실로 만들려면 drafter 인터페이스와 `MtpTarget::verify_forward`의 출력을 모두 확장해야 합니다.
@@ -61,9 +63,32 @@ CUDA 서버의 prompt-lookup 거버너는 추가로, 수용된 제안 수에 1�
 
 greedy 정확성은 토큰 전용 루프의 것이며, MTP와 DFlash 경로가 block-versus-chain 프로브를 통해 도달하는 수준에는 미치지 못합니다. temperature 0에서 스트림은 모든 위치에서 target 자신의 argmax이지만, plain decode와 바이트 단위로 동일하다고 보장되지 않으며, 그 차이를 기준으로 게이트하지도 않습니다. #2757의 M1 Ultra 기록에서 실제 쌍 실행 36회 중 32회가 plain decode와 일치했습니다. 나머지 네 번은 target 자체에서 비롯됩니다. draft 모델도 draft 캐시도 없는 `--prompt-lookup`이 같은 프롬프트에서 같은 다른 스트림을 내보내며, target을 자신의 plain 스트림에 대해 teacher-forced 방식으로 재생하면 그 KV 히스토리가 멀티 토큰 forward로 구축될 때 같은 뒤집힘이 재현됩니다. #2757의 pull request가 그 증거를 담고 있습니다. drafter의 제안만으로는 스트림을 움직일 수 없습니다. target이 모든 위치를 자신의 캐시로부터 결정하기 때문이며, 정렬이 어긋난 draft 캐시는 수용률만 잃습니다. 샘플링된 스트림은 카이제곱 및 Markov 가드를 통과합니다.
 
-오프라인 arm이 없는 target의 DFlash 또는 DSpark drafter는 같은 거부와 함께, 더 많은 target에 대해 DFlash 라운드 루프를 구동하는 `mlxcel-server`로의 안내를 받습니다(#1168). 이 체크포인트들은 `embed_tokens`도 `lm_head`도 제공하지 않으며, 바인딩할 때 둘 다 target에서 빌려 오기 때문입니다. LFM2 DSpark drafter(#1339)와 Muse Glimmer assistant(#1343)도 같은 형태입니다.
+### 패밀리별 토큰 전용 verify 블록
 
-판별 기준은 해석된 `DrafterKind`가 아니라 구조적인 것입니다(drafter의 `config.json`에 있는 `dflash_config` 블록 및/또는 `architectures: ["DFlashDraftModel"]` 또는 `["Lfm2DSparkDraftModel"]`, 또는 Muse assistant 자체의 `model_type: muse_glimmer_assistant` / `["MuseGlimmerAssistantModel"]`). 일반 전체 모델도 `dflash`로 자동 해석되므로 해석된 종류로는 둘을 구별할 수 없습니다. 동일한 구조적 검사가 `get_model_type` 내부에서도 실행되므로 `mlxcel generate -m <dflash-dir>`도 "not a standalone model"로 거부됩니다.
+이슈 #3418은 토큰 전용 verify 블록이 단일 토큰 decode와 갈라지는 지점을 추적하고 패밀리마다 비용에 따라 결정했습니다. 결과에 따라 게이트되는 것은 없습니다. prompt lookup과 full-model drafter는 이전에 실행되던 모든 모델에서 그대로 실행됩니다. 수치와 명령은 [speculative-exactness-followup-m3ultra-2026-11-25.md](benchmark_results/speculative-exactness-followup-m3ultra-2026-11-25.md)에 있습니다.
+
+| 패밀리 | 첫 차이 | 결정 |
+|--------|---------|------|
+| DeepSeek V3 (`DeepSeekV3Model`: deepseek_v3, kimi_k2, joyai_llm_flash, kimi_vl, kimi_k25, youtu) | Layer 0: 단일 쿼리는 fused 흡수 MLA 커널을 쓰고, 블록은 `use_absorbed_mla` 비용 모델이 고른 rope-folded SDPA를 쓴다. bf16에서는 gemv 대 gemm과 `gather_mm`도 해당 | `MLXCEL_MLA_ROW_INVARIANT=1`은 블록을 바이트 단위로 동일하게 만든다(행별 MLA, row-invariant dense 곱, 위치별 float expert). 기본값 off: 복사가 많은 응답에서 prompt lookup 처리량의 24%(8-bit)~43%(bf16)를 소모한다. 양자화 체크포인트는 `MLXCEL_QMV_WIDE=0`도 필요 |
+| Xing4.0 | 같은 layer, 그리고 hyper connection의 dense mixer와 batched `hc_expand` | 같은 스위치. 8-bit 및 optiq 체크포인트에서 `MLXCEL_QMV_WIDE=0`일 때 동일 |
+| GLM-4.7-Flash, 엔진 경로 | 블록 attention. MTP 경로는 이미 행별로 실행 | 같은 스위치가 블록을 MTP gate의 행별 verify forward로 라우팅한다. `MLXCEL_QMV_WIDE=0`일 때 동일 |
+| DeepSeek V3.2 | DSA attention의 같은 분기, 그리고 블록 전체 곱으로 점수를 매기는 indexer의 top-k | 같은 스위치(#3421): 모든 블록 행이 저장된 윈도우의 자기 prefix 위에서 decode step의 단일 쿼리를 자체 top-k 선택과 함께 실행하며, indexer, dense, gate 곱은 row-invariant이다. tiny-model 테스트로만 검증되며 352 GB 체크포인트는 로드하지 않았다 |
+| DeepSeek V2 (`deepseek-v2-lite-chat-4bit-mlx`) | 두 커널 모두에서 Layer 0 출력: latent 캐시의 흡수 attention은 쿼리 하나에는 fused 단일 쿼리 커널, 블록에는 SDPA(또는 압축 해제 레이아웃에서는 헤드별 SDPA)를 쓴다 | 같은 스위치(#3421): 블록은 어느 레이아웃에서든 한 행씩 append하고 attend한다. narrow 커널에서 9개 셀 모두 동일 |
+| Kimi Linear, Kimi K3, LongCat (두 변형 모두) | 도달하지 않음: 토큰 전용 라운드가 이 모델들을 거부하므로(캐시 trim으로 되감을 수 없는 모델 소유 recurrent 또는 n-gram 상태) verify 블록이 형성되지 않는다 | 범위 밖(#3421). Kimi Linear의 KDA layer는 토큰 전용 블록을 보지 못하므로 블록 대 체인 동작은 측정되지 않았다 |
+| Arcee, K2 Horizon (Llama 계열, bf16) | Layer 0 출력(Arcee 한 셀에서는 layer 1): 공유 dense projection에서의 gemv 대 gemm, compiled MLP, 블록 SDPA | 같은 스위치(#3421): `Llama3Model`과 `ArceeModel`이 scope에 들어가고, projection은 row-invariant 커널을 쓰며, fused rope 및 MLP launcher는 그 안에서 composed 그래프에 자리를 내주고, verify 블록은 한 행씩 attend한다. wide 커널에서 9개 셀 모두 동일 |
+| OLMoE (4-bit) | 두 양자화 커널 모두에서 Layer 0 출력: fused 단일 토큰 MoE 커널 대 블록의 `gather_qmm`, 그리고 블록 SDPA | 같은 스위치(#3421): verify 블록은 expert를 한 위치씩 라우팅하고 실행하며 한 행씩 attend한다. `MLXCEL_QMV_WIDE=0`에서 9개 셀 모두 동일 |
+
+스위치를 켜고 narrow 커널을 쓰면, M3 Ultra에서 `--prompt-lookup` 텍스트가 체크포인트-프롬프트 쌍 여섯 개 모두에서 plain decode와 같았습니다(gigachat3 8-bit, Kimi-VL, moonlight. 각각 복사 프롬프트와 2.5K 토큰 프롬프트). 끄면 여섯 개 중 두 개가 갈라졌습니다. bf16 체크포인트에서는 두 설정 모두 두 프롬프트에서 plain decode와 일치했습니다.
+
+#3421 패밀리(이슈 #3425)에서 정확한 lookup은 복사가 많은 응답에서 plain decode보다 여전히 빠르지만(OLMoE 1.15x, DeepSeek V2 1.46x, K2 Horizon 1.09x, Arcee 3.23x), 그곳에서 스위치는 OLMoE의 lookup 처리량 34%를 가져갑니다. 수용률이 0.1 미만인 일반 산문에서는 스위치를 켜든 끄든 prompt lookup이 **DeepSeek V2**(`deepseek-v2-lite-chat-4bit-mlx`, 스위치 켠 상태에서 146.3 대 173.2 tok/s)와 **OLMoE**(`olmoe-1b-7b-0125-4bit`, 353.8 대 414.4)에서 plain decode보다 느립니다. Arcee와 K2 Horizon에서는 plain decode의 3% 이내입니다. 표는 후속 페이지의 4절에 있습니다.
+
+Gemma 4 26B A4B MoE 체크포인트는 MTP 경로가 게이트되어 있으므로 다른 경우입니다. 이제 verify 블록이 routed expert를 위치별로, attention을 행별로 실행하므로 시작 시 프로브가 narrow 커널에서 통과하고 drafter는 12B 및 31B 체크포인트와 같이 작동합니다(`MLXCEL_GEMMA4_MOE_VERIFY_PER_POSITION`).
+
+1세대 Inkling(`inkling`, `inkling_mm_model`, 이슈 #3422)은 이제 토큰 전용 verify 라운드(`--prompt-lookup`, 서버의 `--draft-kind prompt-lookup`, full-model drafter)를 지원합니다. 상태가 모델 소유이므로 라운드는 `supports_speculative_verify_rewind`로 허용되며, 이는 `MLXCEL_INKLING_ROW_INVARIANT`(기본값 on)를 따릅니다. 2~16행의 verify 블록은 MTP verify scope에서 실행되어 단일 토큰 체인과 바이트 단위로 동일하며 각 convolution의 입력 윈도우를 기록하고, `rewind_decode_appends`는 KV 꼬리를 trim하고 각 convolution 상태를 그 윈도우에서 가져와 거절된 꼬리(실패한 라운드나 폭 warm-up에서는 블록 전체)를 버립니다. 16행보다 넓은 블록도 윈도우를 기록하고 되감지만 그 행들은 체인과 바이트 단위로 동일하지 않습니다. 변수를 끄면 gate는 이전처럼 이 계열을 거부합니다. 측정은 [inkling-prompt-lookup-m3ultra-2026-11-25.md](benchmark_results/inkling-prompt-lookup-m3ultra-2026-11-25.md)에 있습니다.
+
+오프라인 arm이 없는 target의 DFlash 또는 DSpark drafter는 같은 거부와 함께, 더 많은 target에 대해 DFlash 라운드 루프를 구동하는 `mlxcel-server`로의 안내를 받습니다(#1168). 이 체크포인트들은 `embed_tokens`도 `lm_head`도 제공하지 않으며, 바인딩할 때 둘 다 target에서 빌려 오기 때문입니다. LFM2 DSpark drafter(#1339)와 Muse Glimmer assistant(#1343)도 같은 형태입니다. Laguna와 Inkling 2에는 오프라인 arm이 있습니다. Inkling 2의 drafter는 target 체크포인트에 포함된 `mtp.safetensors`이므로 `--draft-model`은 target 디렉터리 자체를 가리키며, 짝은 그 `mtp_config`에서 감지됩니다(#3374). dense Qwen3 및 Llama target에도 Red Hat Speculators 및 OpenBMB DSpark drafter용 오프라인 arm이 있습니다(#3261). Speculators 체크포인트는 자체 `embed_tokens`와 `lm_head`를 제공하고, OpenBMB 체크포인트는 둘 다 빌려 옵니다.
+
+판별 기준은 해석된 `DrafterKind`가 아니라 구조적인 것입니다(drafter의 `config.json`에 있는 `dflash_config` 블록 및/또는 `architectures: ["DFlashDraftModel"]`, `["Lfm2DSparkDraftModel"]` 또는 `["Qwen3DSparkModel"]`, 루트의 `speculators_model_type: "dspark"`, 또는 Muse assistant 자체의 `model_type: muse_glimmer_assistant` / `["MuseGlimmerAssistantModel"]`). 일반 전체 모델도 `dflash`로 자동 해석되므로 해석된 종류로는 둘을 구별할 수 없습니다. 동일한 구조적 검사가 `get_model_type` 내부에서도 실행되므로 `mlxcel generate -m <dflash-dir>`도 "not a standalone model"로 거부됩니다.
 
 ## 실행 읽어내기
 

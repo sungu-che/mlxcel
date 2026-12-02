@@ -198,6 +198,12 @@ cargo run --release --features cuda --example verify_width_cost -- models/mlx/qw
 python3 scripts/bench_serving_concurrency.py --port <port> \
     --concurrency 1,2,4 --prompt-tokens 512 --max-tokens 128 --metrics
 
+# CUDA graphs per decode step, and the kernels held by the graphs that were
+# cut short, from an nsys trace taken with --cuda-graph-trace=node (issue
+# #3387). The script's docstring has the collection commands. Method and GB10
+# results: docs/benchmark_results/cuda-graph-commit-audit-gb10-2026-11-27.md.
+scripts/nsys_cuda_graph_launches.py trace.sqlite
+
 # Embedding and rerank ladder. One server per checkpoint; writes its own CSV.
 python3 scripts/bench_embeddings.py --bin target/release/mlxcel-server \
     --out benchmarks/{backend}_{hw}_embeddings_{date}.csv --repeats 5 --port 18091
@@ -313,6 +319,8 @@ caffeinate -i cargo run --release --features cuda \
 
 어느 op든 속도 향상이 1.00 미만이면 `src/lib/mlxcel-core/src/layers.rs`의 `FUSED_ADD_RMSNORM_DEFAULT` 또는 `FUSED_ROPE_APPEND_DEFAULT`를 뒤집으라는 신호입니다. 그러면 커널을 제거하는 대신 그대로 두되 `MLXCEL_FUSED_ADD_RMSNORM=1` / `MLXCEL_FUSED_ROPE_APPEND=1`로 선택해야 사용하도록 바뀝니다. 두 상수는 모두 `cfg!(feature = "rocm")`입니다. Metal 및 CUDA 빌드에서는 꺼져 있고 ROCm 빌드에서는 켜져 있습니다(#2145).
 
+CUDA에서는 GB10의 end-to-end 측정(#3586) 이후에도 norm fusion이 꺼진 채로 유지됩니다. fused 호출자에 도달하는 체크포인트 여섯 개, CUDA graph 켬, CLI B=1과 서버 B=1 및 B=4, 프롬프트 128 및 2048 토큰으로 측정했습니다. greedy 출력은 36개 셀 모두에서 토큰 단위로 동일했습니다. B=1 decode는 처음 다섯 라운드 중 10개 셀에서 fusion을 켰을 때 0.13~0.64 % 느렸고, 다섯 라운드 중 최소 네 라운드에서 더 느렸으며 null 분산 위였습니다(Qwen2.5 7B와 Llama 3.1 8B 4-bit의 4개 셀은 세 라운드를 더 돌린 뒤에도 재현되었습니다). MLX 최대 메모리는 다섯 모델의 19개 셀에서 2.8~58 MiB(0.02~0.63 %) 더 높았으며, TTFT와 prefill은 노이즈 범위를 넘어 변하지 않았습니다. 유지 관리자는 fusion을 옵트인으로 유지했습니다([결과](benchmark_results/cuda-fused-norm-default-gb10-2026-11-30/README.md)).
+
 op 수준 수치는 end-to-end 효과의 하한입니다. 두 fusion은 모두 호출마다 MLX 그래프에서 전체 폭의 중간 결과 하나를 제거하는데, 이는 커널 시간이 아니라 할당자와 의존성 추적 부담으로 나타납니다. 따라서 결정적인 측정은 end-to-end decode sweep(dense 모델 하나와 MoE 모델 하나, batch 1과 4, A/B를 위해 각 kill switch를 뒤집은 상태)입니다. 두 결과를 모두 `docs/benchmark_results/fused-norm-rope-<hw>-<date>.md`에 기록하십시오.
 
 ## Fused tanh-GELU f32: 같은 측정 후 유지 기준
@@ -329,6 +337,16 @@ cargo run --release --features cuda --example fused_gelu_tanh_microbench
 CUDA에서는 op 수준 수치만으로 주장을 입증할 수 없습니다. #2780은 `compile_shapeless` 체인이 그곳에서 둘 이상의 커널로 실행되었기 때문에 등록되었으므로, 이 이슈의 인수 기준은 tanh 방식을 쓰는 계열의 end-to-end 이미지 prefill을 erf arm과 비교하여 null floor 안에 들어오는지 확인하는 것입니다. 측정은 [GELU erf-vs-tanh 기록](benchmark_results/versions/v0.8.0.md#gelu-erf-vs-tanh-2026-10-23)과 같은 방식으로 수행합니다. GB10 측정 결과는 [fused-gelu-tanh-f32-cuda-gb10-2026-11-11](benchmark_results/fused-gelu-tanh-f32-cuda-gb10-2026-11-11.md)에 있습니다.
 
 하니스는 시험(trial)을 서로 번갈아 실행하고 arm별 최소값을 보고합니다. 배경 부하는 시간을 늘리기만 하므로, 부하가 걸린 호스트에서 한 번만 순서대로 실행한 측정은 순서를 뒤집어 버렸기 때문입니다. `fused_gelu_tanh_f32_available()`이 거짓이면 이유를 출력하고 종료하며, `MLXCEL_DEVICE=cpu`인 경우가 여기에 해당합니다. 결과는 `docs/benchmark_results/fused-gelu-tanh-f32-<hw>-<date>.md`에 기록하십시오.
+
+## 하나의 fused 커널 뒤에 있는 구현 비교 (issue #2834)
+
+cuda-oxide 실험은 `fused_add_rms_norm` 뒤에 프로세스 환경으로 선택되는 두 번째 구현을 두었습니다(#2833). 이를 기존 커널과 비교하려면 위의 도구가 제공하지 않는 세 가지가 필요했으며, 이는 arm이 환경 스위치인 모든 A/B에 재사용할 수 있습니다.
+
+- **경로는 실행마다 증명해야 합니다.** `mlxcel_core::fused_norm_route::fused_norm_route_snapshot()`은 어댑터의 카운터를 반환합니다(어댑터가 없는 빌드에서는 `None`). `examples/oxide_fused_norm_checkpoint_bench.rs`는 `mlxcel-bench-engine`과 같은 엔진 probe에 더해 in-process 스케줄러에서 동시 요청 묶음을 실행하고, 카운터, MLX 최대 메모리, 모든 pass의 토큰 id를 기록합니다. `--expect-route`는 잘못된 경로를 실패한 실행으로 만듭니다. `examples/logit_trace`는 그런 빌드에서 trace 이후 경로를 출력합니다.
+- **환경으로 달라지는 arm.** `scripts/oxide_fused_norm_rounds.py run`은 `graph`, `fused`, `oxide`, 그리고 `fused-null` arm을 `gpu-lock` 아래의 새 프로세스로 번갈아 실행합니다. `summarize`는 중앙값, 라운드별 paired delta, null floor를 출력하고 #2834 프로토콜에 고정된 2 % 규칙을 적용합니다.
+- **하나의 계측기에서 얻는 커널 시간.** `src/lib/mlxcel-core/examples/oxide_fused_norm_bench.rs`는 세 구현을 MLX를 통해 시간 측정하고(`iso`, `pipe`, `cold`), `spike/cuda-oxide-fused-norm/scripts/standalone-bench.sh`는 같은 artifact를 driver API만으로 실행합니다. 둘 다 `nsys profile --trace=cuda`로 프로파일하고 `scripts/nsys_kernel_table.py`로 커널 표를 읽으십시오. GB10에서는 CUDA graph 안의 커널이 그 표에서 빠지므로 MLX 캡처에는 `MLX_USE_CUDA_GRAPHS=0`이 필요합니다. 이는 프로덕션 모드가 아니므로 커널 시간은 여기서, end-to-end 수치는 graph를 켠 실행에서 가져오십시오.
+
+프로토콜, 명령, 결과: [cuda-oxide benchmark evidence](mlxcelverse/cuda-oxide-benchmark-evidence.md)와 `docs/benchmark_results/cuda-oxide-fused-norm-gb10-2026-11-27/`.
 
 ## Warm 대 cold last-level cache (issue #906)
 
@@ -454,6 +472,21 @@ python3 scripts/compare_logit_traces.py ref.tsv fixed.tsv --decided 2
 # A family listed below as a deliberate divergence: score mlxcel's prompt.
 python3 scripts/mlx_vlm_image_logit_trace.py MODEL tests/fixtures/test_image_shapes.png fixed.tsv --float32 --mlxcel-prompt > ref.tsv
 ```
+
+비디오 토큰의 위치 지정 방식을 바꾸는 변경에는 비디오 조건부 텍스트가 필요합니다(#3234). `MLXCEL_TRACE_VIDEO=PATH`는 클립 하나에 대한 같은 arm입니다. `mlxcel generate --video`의 Qwen-VL 비디오 경로처럼 클립을 샘플링하고(`MLXCEL_TRACE_VIDEO_FPS`, 기본값은 프로세서의 rate), 비디오 하나와 `MLXCEL_TRACE_VIDEO_PROMPT` 주위로 템플릿을 렌더링하며, 런타임에 클립의 `second_per_grid`를 넘깁니다. `# video_timing` 줄은 프레임 수, 샘플링된 fps, `second_per_grid`를 기록합니다. `MLXCEL_TRACE_VIDEO_FRAMES_DIR=DIR`은 샘플링된 프레임을 기록하므로 reference가 클립을 다시 샘플링하지 않고 그 프레임을 인코딩하며, `scripts/mlx_vlm_image_logit_trace.py --video --video-fps SAMPLED_FPS`가 이를 읽습니다. reference 프로세서는 그 rate에서 `second_per_grid_ts`를 도출하므로 trace의 `sampled_fps`를 넘기십시오. 다른 값을 쓰면 arm들이 forward pass가 아니라 위치에 대해 서로 다른 결과를 내게 됩니다. `MLXCEL_TRACE_VIDEO_UNTIMED=1`은 타이밍을 제공하지 않으며, 이는 #3234 이전에 Qwen2.5-VL이 쓰던 단위 간격 위치, 즉 되돌린 arm을 줍니다. flat 비디오 레이아웃(Qwen2-VL, Qwen2.5-VL, Qwen4-exp-VL, MiMo-V2-VL)만 지원하며, Qwen3-VL 계열의 그룹별 타임스탬프 레이아웃은 거절됩니다.
+
+```bash
+MLXCEL_TRACE_VIDEO=clip.mp4 MLXCEL_TRACE_VIDEO_FRAMES_DIR=frames \
+./target/test-fast/examples/logit_trace MODEL reply.txt 128 1 8 > fixed.tsv
+MLXCEL_TRACE_VIDEO=clip.mp4 MLXCEL_TRACE_VIDEO_UNTIMED=1 \
+./target/test-fast/examples/logit_trace MODEL reply.txt 128 1 8 > untimed.tsv
+# SAMPLED_FPS is the `sampled_fps` field of fixed.tsv's `# video_timing` line.
+python3 scripts/mlx_vlm_image_logit_trace.py MODEL frames fixed.tsv --video --video-fps SAMPLED_FPS > ref.tsv
+python3 scripts/compare_logit_traces.py ref.tsv fixed.tsv --decided 2
+python3 scripts/compare_logit_traces.py ref.tsv untimed.tsv --decided 2
+```
+
+mlx-community Inkling 2 4-bit export는 Transformers 레이아웃이며 mlx-vlm 466069f5가 로드할 수 없습니다. 이를 채점하려면 `scripts/mlx_lm_logit_trace.py`(텍스트) 또는 `scripts/mlx_vlm_image_logit_trace.py`(이미지)에 `--inkling2-mlx-community`를 넘기십시오. 이 플래그는 export를 `scripts/inkling2_mlx_community_remap.py`를 통해 임시 디렉터리(`INKLING2_REMAP_DIR`로 옮길 수 있음)에 한 번 다시 쓰고 그것을 로드합니다. 이 재작성은 텐서 이름을 바꾸고, 융합된 `gate_up_proj`를 나누고, `weight_scale_2 = global_scale / 2688`로 설정하며, 각 expert projection의 NVFP4 또는 MXFP8 모드를 선언하는 일만 합니다. export에는 `processor_config.json`이 없으므로 이미지 스크립트는 누락된 프로세서 파일을 `--inkling2-native-dir`(기본값: 이웃한 `inkling-2-mini`)에서 가져옵니다. 결과: `docs/benchmark_results/inkling2-mini-4bit-image-trace-m3ultra-2026-11-24.md`.
 
 `tests/fixtures/test_image_shapes.png`(448x448)와 `Describe the image.`에 대한 mlx-vlm 0.7.8 및 transformers와의 이미지 프롬프트 비교(#2547)입니다.
 
