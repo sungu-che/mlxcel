@@ -49,14 +49,16 @@ mlxcel은 OpenAI 호환 `POST /v1/embeddings` 엔드포인트와 오프라인 `m
 | `src/models/qwen3_embedding.rs` | Qwen3-Embedding: causal Qwen3, last-token 풀링. |
 | `src/models/qwen3_vl_embedding.rs` | Qwen3-VL-Embedding: 멀티모달 채팅 포맷팅, vision 주입 및 last-token 풀링. |
 | `src/models/llama_nemotron_vl_embedding.rs` | Llama-Nemotron-VL-Embed: SigLIP 타일링, projection 및 양방향 Llama 풀링. |
-| `src/models/col_late_interaction.rs` | 두 late-interaction 계열이 공유: `embedding_dim`, `1_Dense` projection 재정의, LoRA 전용 거부, token별 projection 및 정규화, 쿼리 형식. |
+| `src/models/col_late_interaction.rs` | 두 late-interaction VLM 계열이 공유(LFM2.5-ColBERT는 `project_and_normalize`만 재사용): `embedding_dim`, `1_Dense` projection 재정의, LoRA 전용 거부, token별 projection 및 정규화, 쿼리 형식. |
 | `src/models/colidefics3.rs` | ColIdefics3: head가 없는 SmolVLM / Idefics3에 128차원 projection을 더한 것. |
 | `src/models/colqwen2_5.rs` | ColQwen2.5: head가 없는 Qwen2.5-VL에 128차원 projection을 더한 것. |
 | `src/models/llama_bidirec.rs` | 양방향 Llama (LLM2Vec): padding 전용 마스크 아래의 Llama 3 레이어, mean 풀링. |
 | `src/models/ministral3_embedding.rs` | Nemotron-3-Embed: 양방향 Ministral 3, offset 0에서의 Llama 4 attention scaling, mean 풀링. |
-| `src/models/lfm2_embedding.rs` | LFM2.5-Embedding: 양방향 LFM2 (비인과 short conv), CLS 풀링. |
+| `src/models/lfm2_embedding.rs` | LFM2.5-Embedding 및 LFM2.5-Encoder: 양방향 LFM2 (비인과 short conv), CLS 풀링. LFM2.5-ColBERT: 같은 backbone에 token projection을 더한 multi-vector. |
+| `src/models/lfm2_embedding_head.rs` | LFM2 head 선택: ColBERT projection(`1_Dense/`, `dense.*`, 또는 mlx-vlm 재export의 `projection.*`)을 찾아 `1_Dense/config.json` 및 `mlx.proj_dim`과 대조해 검증하며, Pooling 모듈을 나열하는 `modules.json`은 거부합니다. |
 | `src/rerank/mod.rs` | `Reranker` trait, `RerankerKind`, `RerankItem`, `detect_reranker_kind`. |
-| `src/rerank/loader.rs` | `load_reranker`: 종류별 dispatch, batch 크기 및 길이 재정의. |
+| `src/rerank/loader.rs` | `load_reranker`: 종류별 dispatch, batch 크기 및 길이 재정의. `load_reranker_or_late_interaction`: `mlxcel rerank`가 multi-vector 임베더로 fallback하는 경로. |
+| `src/rerank/late_interaction.rs` | `score_late_interaction`: `/v1/rerank`와 `mlxcel rerank`가 공유하는 MaxSim 점수 규칙. CLI용 `LateInteractionReranker`. |
 | `src/rerank/sequence_classifier.rs` | Cross-encoder 경로: 쌍 토크나이즈, longest-first truncation, `sigmoid(logit)`. |
 | `src/rerank/qwen3_generative.rs` | Qwen3 yes/no 경로: 프롬프트 레시피, 왼쪽 패딩, `sigmoid(logit(yes) - logit(no))`. |
 | `src/rerank/qwen3_vl_generative.rs` | Qwen3-VL yes/no 경로: `reranker.jinja`, 이미지 병합, `1_LogitScore` token id. |
@@ -71,7 +73,7 @@ mlxcel은 OpenAI 호환 `POST /v1/embeddings` 엔드포인트와 오프라인 `m
 다음 중 하나라도 성립하면, 일반적인 `model_type` dispatch가 실행되기 전에 체크포인트가 임베딩 모델로 서비스됩니다.
 
 - `config.json`의 `model_type`이 인코더 전용 계열입니다: `bert`, `xlm-roberta`, `modernbert`, `siglip`, `embedding_gemma2`, `embedding_gemma2_text`. 이들은 텍스트를 생성하지 않으며, `BertForMaskedLM` 또는 `ModernBertForMaskedLM` export는 MLM head를 제거한 임베더로 로드됩니다.
-- `config.json`의 `architectures[0]`이 임베딩 아키텍처입니다: `BertModel`, `XLMRobertaModel`, `ModernBertModel`, `SiglipModel`, `SiglipTextModel`, `EmbeddingGemma2Model`, `use_bidirectional_attention: true`인 `Gemma3TextModel`, `LlamaBidirectionalModel`, `LlamaNemotronVLModel`, `Lfm2BidirectionalModel`, `is_causal: false`인 `Ministral3Model`, `ColIdefics3`, `ColQwen2_5`, `ColQwen2ForRetrieval`.
+- `config.json`의 `architectures[0]`이 임베딩 아키텍처입니다: `BertModel`, `XLMRobertaModel`, `ModernBertModel`, `SiglipModel`, `SiglipTextModel`, `EmbeddingGemma2Model`, `use_bidirectional_attention: true`인 `Gemma3TextModel`, `LlamaBidirectionalModel`, `LlamaNemotronVLModel`, `Lfm2BidirectionalModel`, `Lfm2BidirectionalForMaskedLM`, `is_causal: false`인 `Ministral3Model`, `ColIdefics3`, `ColQwen2_5`, `ColQwen2ForRetrieval`.
 - `modules.json`이 존재하고 `type`이 `.Pooling`으로 끝나는 모듈을 나열합니다(sentence-transformers 레이아웃). 추가 모듈이 `1_LogitScore`뿐인 `modules.json`(Qwen3-VL-Reranker)은 해당되지 않습니다.
 - `1_Pooling/config.json`이 존재합니다.
 
@@ -327,7 +329,7 @@ maxsim(q, d) = sum over query rows i of ( max over document rows j of dot(q_i, d
 
 `crate::embeddings::maxsim`은 readback된 행에 대해, `maxsim_mlx`는 device 배열에 대해 이를 구현합니다. 모든 행이 L2 정규화되어 있으므로 각 내적은 cosine이고 점수는 쿼리의 행 수로 제한됩니다. 하나의 쿼리에 대해 두 문서를 비교하는 것이 이 숫자의 용도이므로 평균을 내지 않고 raw 값으로 보고합니다. 점수는 비대칭입니다. 바깥쪽 합은 항상 첫 번째 인자에 대해 실행됩니다.
 
-`mlxcel embed`는 로드된 모델이 multi-vector일 때마다 cosine 행렬 대신 `MaxSim similarity`라는 라벨의 이 행렬을 출력합니다.
+`mlxcel embed`는 로드된 모델이 multi-vector일 때마다 cosine 행렬 대신 `MaxSim similarity`라는 라벨의 이 행렬을 출력합니다. `mlxcel-server`도 multi-vector 임베더에 대해 같은 점수를 `/v1/rerank`에서 서비스합니다. [Late-interaction 점수 계산](#late-interaction-점수-계산)을 참고하세요.
 
 ### 양방향 Llama, LLM2Vec (`LlamaBidirec`)
 
@@ -372,14 +374,32 @@ attention 레이어는 일반적인 padding 전용 마스크를 사용합니다.
 
 풀링은 CLS입니다. 토크나이저의 post-processor가 `<|startoftext|>`를 앞에 붙이고 문장 벡터는 그 위치의 hidden state입니다. 오른쪽 패딩에서는 모든 행에서 인덱스 0에 놓이지만, 풀링은 이를 가정하지 않고 첫 번째 실제 token의 argmax로 찾습니다.
 
-LFM2와 LFM2.5 ColBERT late-interaction 체크포인트는 이 `model_type`과 아키텍처를 공유하지만 모든 token을 `1_Dense` 모듈로 projection하고 token당 하나의 벡터를 내보냅니다. 이들은 풀링된 단일 벡터로 서비스되지 않고 로드 시 거부됩니다.
-
 `max_length`는 512이며(`sentence_bert_config.json`) 하드 상한보다 한참 작습니다. 호출자가 적용하는 프롬프트 접두사는 `query: `와 `document: `입니다.
 
 ```sh
 mlxcel embed -m LiquidAI/LFM2.5-Embedding-350M \
   -p "query: how do solar panels generate electricity" \
   -p "document: Photovoltaic cells convert sunlight into electricity through the photovoltaic effect."
+```
+
+이 backbone, `model_type`, `ModelType`을 공유하는 체크포인트가 둘 더 있습니다. 로더는 가중치로 이들을 구분합니다.
+
+- `LiquidAI/LFM2.5-Encoder-350M`(`architectures: ["Lfm2BidirectionalForMaskedLM"]`)은 backbone을 `lfm2.` 아래에 저장하며, 이 접두사는 공유 sanitize 전에 제거됩니다. masked-LM head는 `embed_tokens`와 tied되어 있어 따로 버려지는 것이 없고 fill-mask 출력은 서비스되지 않습니다. 풀링은 LFM2.5-Embedding과 같습니다. `1_Pooling` 폴더나 `--pooling`이 달리 지정하지 않으면 CLS이며 1024차원 벡터를 반환합니다. 이것은 fine-tuning용으로 공개된 MLM backbone이므로 풀링된 벡터는 학습된 문장 임베딩이 아닙니다. 검색에는 LFM2.5-Embedding을 사용하세요.
+- `LiquidAI/LFM2.5-ColBERT-350M`과 그 mlx-community 변환본(`-bf16`, `-4bit`, `-8bit`)은 late-interaction 검색기입니다. HF export는 token projection을 `1_Dense/`에 두며(로드 시 `dense.0.*`로 접힘), 변환본은 이를 최상위 `dense.*` linear로 저장하고 `-4bit`, `-8bit` 빌드에서는 backbone과 함께 양자화됩니다. mlx-vlm이 재export한 체크포인트는 이를 `projection.*`으로 저장하며 양자화 여부는 다양합니다. 이 레이아웃 중 정확히 하나만 존재할 수 있습니다. projection이 있으면 모델은 multi-vector입니다. 모든 token의 hidden state가 128차원으로 projection되고 L2 정규화되며 풀링은 건너뛰고, `/v1/embeddings`는 입력마다 `[num_tokens, 128]`을 반환합니다([Multi-vector 출력](#multi-vector-late-interaction-출력) 참고). `1_Dense/config.json`은 `activation_function`이 Identity이고 `use_residual`이 false여야 하며, 그 `out_features`(그리고 변환본의 `mlx.proj_dim`)는 가중치와 일치해야 합니다. Dense 모듈이 둘 이상이면 로드 오류이며, Pooling 모듈을 나열하는 `modules.json`도 마찬가지입니다(풀링된 단일 벡터 Dense head는 ColBERT projection이 아닙니다).
+
+ColBERT head는 위에서 설명한 padding-zeroed conv 입력을 유지합니다. mlx-vlm 참조 구현은 `mask_convolutions=False`로 실행하며, 패딩 없는 행에서는 둘이 일치하고 마스크를 유지하면 패딩된 행이 단독 실행한 같은 행과 같아집니다.
+
+PyLate 점수와의 알려진 차이는 모두 호출자 측이거나 mlx-vlm 참조 구현에도 없는 것입니다.
+
+- `[Q] `와 `[D] ` 접두사(`config_sentence_transformers.json`의 `query_prefix` / `document_prefix`)는 자동으로 추가되지 않으므로 위의 `query: ` / `document: ` 접두사처럼 직접 앞에 붙이세요.
+- PyLate는 쿼리를 mask token으로 `query_length` 32까지 확장하지만, mlxcel은 쿼리를 주어진 그대로 임베딩합니다.
+- PyLate는 문서에서 구두점 token의 벡터를 버리지만(`skiplist_words`), mlxcel은 모든 token을 반환합니다.
+
+```sh
+mlxcel embed -m LiquidAI/LFM2.5-ColBERT-350M \
+  -p "[Q] how do solar panels generate electricity" \
+  -p "[D] Photovoltaic cells convert sunlight into electricity." \
+  -p "[D] The recipe calls for two cups of flour and one egg."
 ```
 
 ### 배치 geometry와 bf16
@@ -469,15 +489,16 @@ mlxcel embed -m <path or repo-id> -p "text" [-p "text2" ...] [--image <file> ...
 
 ## 리랭킹 (`/v1/rerank`)과 `mlxcel rerank`
 
-reranker는 문서가 쿼리와 얼마나 관련 있는지 점수를 매기고 `[0, 1]` 범위의 확률을 반환합니다. 두 개의 독립된 벡터가 아니라 쌍에 대한 cross-encoder이므로 색인할 수는 없지만, 임베딩에 대한 cosine보다 훨씬 잘 구분합니다. 일반적인 흐름은 `/v1/embeddings`로 검색한 뒤 `/v1/rerank`로 상위 후보를 재정렬하는 것입니다.
+reranker는 문서가 쿼리와 얼마나 관련 있는지 점수를 매기고, 체크포인트 종류에서는 `[0, 1]` 범위의 확률을 반환합니다. 두 개의 독립된 벡터가 아니라 쌍에 대한 cross-encoder이므로 색인할 수는 없지만, 임베딩에 대한 cosine보다 훨씬 잘 구분합니다. 일반적인 흐름은 `/v1/embeddings`로 검색한 뒤 `/v1/rerank`로 상위 후보를 재정렬하는 것입니다.
 
-세 가지 체크포인트 형태가 서비스되며, 세 가지 모두 확률로 끝납니다.
+세 가지 체크포인트 형태가 서비스되며, 세 가지 모두 확률로 끝납니다. 네 번째 종류인 `late_interaction`은 reranker 체크포인트가 필요 없습니다. 서비스 중인 multi-vector 임베더로 점수를 계산하며 확률이 아닌 raw MaxSim 합을 보고합니다([아래](#late-interaction-점수-계산)).
 
 | 종류 | 선택 조건 | 점수 | 체크포인트 |
 |------|---------------|-------|-------------|
 | `sequence_classifier` | `architectures[0]`이 `ForSequenceClassification`으로 끝나고 `model_type`이 `bert`, `xlm-roberta` 또는 `modernbert` | 단일 label head의 `sigmoid(logit)` | `BAAI/bge-reranker-v2-m3`, `cross-encoder/ms-marco-MiniLM-L6-v2`, `Alibaba-NLP/gte-reranker-modernbert-base` |
 | `generative_text` | `--reranker-model`이 `model_type: qwen3` causal 체크포인트를 가리킴 | 마지막 프롬프트 위치에서의 `sigmoid(logit("yes") - logit("no"))` | `Qwen/Qwen3-Reranker-0.6B`와 그 MLX 양자화본, 예: `mlx-community/Qwen3-Reranker-0.6B-4bit` |
 | `generative_vl` | `--reranker-model`이 `model_type: qwen3_vl` 체크포인트를 가리킴 | 쿼리와 문서가 이미지를 담을 수 있는 프롬프트 위에서의 동일한 yes/no 읽기 | `Qwen/Qwen3-VL-Reranker-2B` |
+| `late_interaction` | 서비스 중인 임베딩 모델이 multi-vector이고 reranker가 설정되지 않음 | raw MaxSim `sum_i max_j dot(q_i, d_j)`, 확률이 아님 | LFM2.5-ColBERT, ColIdefics3 (colSmol), ColQwen2.5 |
 
 정확히 하나의 출력 label을 노출하지 않는 classifier는 로드 시 `reranker sequence classifiers must expose exactly one output label`로 거부됩니다. 개수는 `config.json`이 아니라 projection 텐서의 행 수에서 가져옵니다. 그 외의 `model_type`은 `Unsupported reranker model type`으로 거부됩니다.
 
@@ -509,6 +530,31 @@ SUFFIX  = "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
 
 비디오 문서는 범위 밖입니다.
 
+### Late-interaction 점수 계산
+
+`mlxcel-server`가 서비스하는 임베딩 모델(`-m` 또는 `--embedding-model`)이 multi-vector이고 `--reranker-model`도 reranker `-m`도 설정되지 않은 경우, `/v1/rerank`와 그 별칭은 해당 임베더 위에서 MaxSim으로 문서에 점수를 매깁니다(#1426). 두 번째 체크포인트도 두 번째 worker도 없습니다. 쿼리와 문서는 `/v1/embeddings`가 임베딩하는 것과 똑같이 임베딩 worker를 거쳐 임베딩되며(모든 텍스트 항목은 하나의 `embed_texts` 호출로 처리되므로 큐 슬롯 하나와 응답 타임아웃 하나가 요청 전체를 담당하고, 이어서 각 이미지 항목은 요청당 이미지 제한 한도 내에서 개별 호출로 처리됩니다), `crate::embeddings::maxsim`이 읽어 온 행에 점수를 매깁니다. 이는 `mlxcel embed`가 `MaxSim similarity` 행렬을 출력하는 데 쓰는 함수와 같습니다. `/props`는 `capabilities.reranking.kind`를 `late_interaction`으로 보고하고 `/v1/models`는 공유 id를 한 번만 나열합니다. 설정된 reranker가 항상 우선하며, 이 경우 시작 로그에 multi-vector 임베더가 `/v1/rerank`에 노출되지 않는다고 표시됩니다. single-vector 임베더는 이 방식으로 사용되지 않습니다. 한 행에 대한 MaxSim은 단순 내적이기 때문입니다.
+
+- 점수는 raw MaxSim 합이며 확률이 아니고 정규화되지 않습니다. 각 행이 L2 정규화되어 있으므로 점수는 쿼리의 행 수로 상한이 정해지고 쿼리 길이에 따라 커집니다. 한 쿼리에 대해 문서의 순위를 매기는 용도이며 쿼리 간이나 cross-encoder 점수와는 비교할 수 없습니다. 이 숫자는 문서 간 격차를 보기 위한 것입니다.
+- 항목에 이미지가 있으면 이미지로, 없으면 텍스트로 임베딩됩니다(ColIdefics3와 ColQwen2.5는 이미지를 받고, LFM2.5-ColBERT는 받지 않으며 `400`으로 응답합니다). 임베딩에 행이 없는 문서의 점수는 `0.0`입니다.
+- `instruction`은 cross-encoder와 마찬가지로 `400`으로 거부됩니다. 렌더링할 프롬프트가 없기 때문입니다.
+- `usage.prompt_tokens`는 임베딩 응답들의 token 수의 합(쿼리와 모든 문서)입니다. 임베딩 worker의 큐 가득 참, 타임아웃, 추론 오류는 라우트의 `503`, `504`, `500`으로 매핑됩니다.
+- 서버의 `--embd-normalize`가 적용되므로, 점수가 매겨지는 행은 `/v1/embeddings`가 반환하는 행과 같습니다.
+- LFM2.5-ColBERT는 쿼리와 문서에 `[Q] `, `[D] ` 접두사를 기대합니다. `/v1/embeddings`, `mlxcel embed`와 마찬가지로 여기서도 호출자 측이므로 요청 텍스트에 직접 넣어 보내세요. col* VLM 임베더는 자체 `Query: ` 형식을 추가합니다.
+
+```sh
+mlxcel-server -m mlx-community/LFM2.5-ColBERT-350M-bf16 --port 8080
+curl -s localhost:8080/v1/rerank -H 'Content-Type: application/json' -d '{
+  "query": "[Q] how do solar panels generate electricity",
+  "documents": ["[D] The recipe calls for two cups of flour and one egg.",
+                "[D] Photovoltaic cells convert sunlight into electricity."]}'
+```
+
+ColIdefics3와 ColQwen2.5는 페이지 이미지를 같은 방식으로 서비스합니다. 페이지를 `{"image_url": "data:image/png;base64,..."}` 문서로 보내세요. `vidore/colSmol-256M`은 LoRA 어댑터이므로 먼저 `vidore/ColSmolVLM-Instruct-256M-base`에 병합한 뒤(`tests/fixtures/generate_colsmol_rerank_fixture.py`가 이를 수행합니다) 병합된 디렉터리를 서비스하세요.
+
+worker에서 `maxsim_mlx`로 점수를 계산하는 것은 하지 않습니다(모든 텍스트 항목의 읽어 온 행이 한꺼번에 유지되며, 이는 해당 입력에 대한 `/v1/embeddings` 응답이 갖는 것과 같은 메모리 사용량입니다).
+
+`mlxcel rerank -m`도 같은 multi-vector 임베더를 받습니다(#3300). 체크포인트가 reranker가 아니면 임베더로 로드되고, multi-vector이면 `crate::rerank::score_late_interaction`으로 점수가 계산됩니다. 이는 서버의 provider가 임베딩 worker 위에서 호출하는 함수와 같습니다. CLI는 이를 호출 스레드의 `EmbeddingEngine` 위에서 서버의 기본 배치 폭(16, `--batch-size`로 재정의)으로 실행하므로, 같은 요청은 양쪽에서 같은 점수를 냅니다(실제 체크포인트 게이트는 둘을 `1e-5` 이내로 유지합니다). `--embd-normalize` 없이 시작한 서버와 마찬가지로 체크포인트 자체의 `normalize` 플래그가 적용됩니다. `--json`은 `kind: "late_interaction"`을 보고하며 `--instruction`은 cross-encoder와 마찬가지로 거부됩니다. reranker도 multi-vector 임베더도 아닌 체크포인트(채팅 export, single-vector 임베더)는 여전히 `is not a reranker checkpoint` 감지 오류로 실패합니다. 채팅 export는 `config.json`만으로 거부되고, single-vector 임베더는 로드된 뒤에 거부됩니다.
+
 ### 요청과 응답
 
 ```json
@@ -536,15 +582,15 @@ POST /v1/rerank
 }
 ```
 
-`results`는 `relevance_score` 내림차순으로 정렬되고 동점은 `index` 오름차순으로 해소된 뒤 `top_n`으로 잘립니다. `document`는 `return_documents`가 true일 때만 존재하며 요청 항목을 그대로 되돌려 줍니다. `prompt_tokens`는 점수가 매겨진 모든 쌍의 실제 token 수를 셉니다.
+`relevance_score`는 체크포인트 종류에서는 확률이고 `late_interaction`에서는 raw MaxSim 합입니다. `results`는 `relevance_score` 내림차순으로 정렬되고 동점은 `index` 오름차순으로 해소된 뒤 `top_n`으로 잘립니다. `document`는 `return_documents`가 true일 때만 존재하며 요청 항목을 그대로 되돌려 줍니다. `prompt_tokens`는 점수가 매겨진 모든 쌍의 실제 token 수를 셉니다.
 
 | 상태 | 타입 | 발생 조건 |
 |--------|------|------|
-| 400 | `invalid_request_error` | 잘못된 형식의 본문, 비어 있는 `documents`, 텍스트도 이미지도 없는 항목, 1 미만의 `top_n`, `supports_images() == false`인 reranker에 대한 이미지 항목, sequence-classifier reranker에 대한 `instruction`, 또는 서비스 중인 id와 일치하지 않는 `model`. |
-| 501 | `not_implemented` | 로드된 reranker가 없음: `No reranker loaded; start with -m <sequence-classifier checkpoint> or --reranker-model <path>`. |
+| 400 | `invalid_request_error` | 잘못된 형식의 본문, 비어 있는 `documents`, `MLXCEL_RERANK_MAX_DOCUMENTS`(기본값 1024)를 초과하는 문서 수, 텍스트도 이미지도 없는 항목, 1 미만의 `top_n`, `supports_images() == false`인 reranker에 대한 이미지 항목, sequence-classifier 또는 late-interaction reranker에 대한 `instruction`, 또는 서비스 중인 id와 일치하지 않는 `model`. |
+| 501 | `not_implemented` | 로드된 reranker가 없음: `This server does not support reranking. Start it with --reranking, with a sequence-classifier checkpoint or a multi-vector (late-interaction) embedder in -m, or with --reranker-model <path>.` |
 | 503 | `server_busy` | 유한 worker 큐가 가득 참(`--embedding-queue-depth`, 임베딩 worker와 공유). |
 | 504 | `server_timeout` | worker가 `--embedding-request-timeout-secs` 이내에 응답하지 않음. |
-| 500 | `server_error` | forward pass 실패. |
+| 500 | `server_error` | forward pass 실패, 또는 체크포인트 종류가 `[0, 1]` 밖의 점수를 반환함(`late_interaction`은 유한한 점수면 모두 유효). |
 
 ### Reranker 플래그
 
@@ -582,7 +628,7 @@ mlxcel rerank -m <path or repo-id> -q "query" -d "doc" [-d "doc2" ...] [--image 
               [--max-length N] [--batch-size N] [--models-dir PATH] [--json]
 ```
 
-요청 순서대로 문서마다 하나의 관련성 점수를 출력한 뒤 순위를 출력합니다. 이미지 문서는 결과 순서에서 텍스트 문서 뒤에 옵니다. `--json`은 대신 `scores`, `ranking`, `kind`, `prompt_tokens`를 담은 하나의 객체를 출력합니다. 이것은 모든 reranker 종류를 위한 오프라인 검증 도구로, 서버와 동일한 로더, 프롬프트 조립, 배칭을 listener 없이 사용합니다.
+요청 순서대로 문서마다 하나의 관련성 점수를 출력한 뒤 순위를 출력합니다. 이미지 문서는 결과 순서에서 텍스트 문서 뒤에 옵니다. `--json`은 대신 `scores`, `ranking`, `kind`, `prompt_tokens`를 담은 하나의 객체를 출력합니다. 이것은 모든 reranker 종류를 위한 오프라인 검증 도구로, 서버와 동일한 로더, 프롬프트 조립, 배칭을 listener 없이 사용합니다. `-m`은 multi-vector 임베더(LFM2.5-ColBERT, ColIdefics3, ColQwen2.5)도 받으며, 같은 서비스 모델에 대해 `/v1/rerank`가 계산하는 것과 정확히 같은 MaxSim으로 점수를 매깁니다. [Late-interaction 점수 계산](#late-interaction-점수-계산)을 참고하세요.
 
 ```sh
 mlxcel rerank -m BAAI/bge-reranker-v2-m3 -q "what is panda?" \
@@ -591,6 +637,14 @@ mlxcel rerank -m BAAI/bge-reranker-v2-m3 -q "what is panda?" \
 
 mlxcel rerank -m Qwen/Qwen3-VL-Reranker-2B -q "a chart of quarterly revenue" \
   --image revenue-chart.png --image cat.jpg
+
+mlxcel rerank -m mlx-community/LFM2.5-ColBERT-350M-bf16 \
+  -q "[Q] how do solar panels generate electricity" \
+  -d "[D] The recipe calls for two cups of flour and one egg." \
+  -d "[D] Photovoltaic cells convert sunlight into electricity."
+
+mlxcel rerank -m models/colsmol-256m-merged -q "What was the total revenue in 2023?" \
+  --image matching.png --image unrelated.png
 ```
 
 ## 계열 추가하기

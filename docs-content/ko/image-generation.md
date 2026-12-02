@@ -2,7 +2,7 @@
 
 mlxcel은 `mlxcel generate-image`와 OpenAI 호환 서버 라우트 `POST /v1/images/generations`, `POST /v1/images/edits`를 통해 이미지를 생성하고 편집합니다. 이 페이지는 `src/imagegen/`의 모델 독립 런타임, 즉 요청 타입, 체크포인트 probe, 스케줄러, latent packing, FLUX.2 VAE, Z-Image DiT 블록, PNG 출력, CLI, 서버 라우트, 그리고 모델 이슈가 패밀리를 등록하는 방법을 다룹니다.
 
-**현재 상태.** 등록된 패밀리: `flux2`([FLUX.2 Klein](#flux2-klein-flux2)), `z_image`([Z-Image](#z-image)), `bonsai`([Prism Bonsai](#prism-bonsai-bonsai)), `ernie_image`([ERNIE-Image](#ernie-image-ernie_image)), `mage_flow`([Mage-Flow](#mage-flow-mage_flow)), `qwen_image`([Qwen-Image](#qwen-image-qwen_image)), `ideogram4`([Ideogram 4](#ideogram-4-ideogram4)), `ming_image`([Ming-Image](#ming-image-ming_image)), `llada_image`([LLaDA-Image](#llada-image-llada_image)). 이미지 생성 에픽(`lablup/mlxcel#2348`)의 각 모델은 자신의 transformer와 텍스트 conditioner, 그리고 패밀리 표에 한 행을 추가합니다. probe가 인식하지만 `FAMILIES`에 없는 체크포인트는 `image generation family <family> is not supported by this build`로 실패하며, `mlxcel-server --image-model`도 설계상 시작 시점에 실패합니다([서버](#서버) 참고).
+**현재 상태.** 등록된 패밀리: `flux2`([FLUX.2 Klein](#flux2-klein-flux2)), `z_image`([Z-Image](#z-image)), `bonsai`([Prism Bonsai](#prism-bonsai-bonsai)), `ernie_image`([ERNIE-Image](#ernie-image-ernie_image)), `mage_flow`([Mage-Flow](#mage-flow-mage_flow)), `qwen_image`([Qwen-Image](#qwen-image-qwen_image)), `ideogram4`([Ideogram 4](#ideogram-4-ideogram4)), `ming_image`([Ming-Image](#ming-image-ming_image)), `llada_image`([LLaDA-Image](#llada-image-llada_image)), `moss_image`([MOSS-Image](#moss-image-moss_image)). 이미지 생성 에픽(`lablup/mlxcel#2348`)의 각 모델은 자신의 transformer와 텍스트 conditioner, 그리고 패밀리 표에 한 행을 추가합니다. probe가 인식하지만 `FAMILIES`에 없는 체크포인트는 `image generation family <family> is not supported by this build`로 실패하며, `mlxcel-server --image-model`도 설계상 시작 시점에 실패합니다([서버](#서버) 참고).
 
 | 패밀리 | 체크포인트 | 작업 | 기본 step / guidance |
 |--------|-----------|------|---------------------|
@@ -15,6 +15,7 @@ mlxcel은 `mlxcel generate-image`와 OpenAI 호환 서버 라우트 `POST /v1/im
 | `ideogram4` | `ideogram-ai/ideogram-4-fp8`(라이선스 게이트, 행별 FP8) | generate | `V4_DEFAULT_20`: 20 / 7.0(마지막 두 step은 3.0) |
 | `ming_image` | Ming-Image-0.1-Design(`inclusionAI/Ming-Image-0.1-Design` 트리, 또는 `nativ-community` MLX 8-bit 및 4-bit 변환본) | generate(RGBA 출력) | 12 / 1.0(guidance 고정) |
 | `llada_image` | inclusionAI LLaDA-Image-Turbo, LLaDA-Image(Diffusers bf16 트리) | generate(텍스트 또는 VQ prior), edit(소스 이미지 하나) | Turbo 4 / 1.0, base 50 / 5.0 |
+| `moss_image` | OpenMOSS MOSS-Image SFT, Base(MLX 8비트 및 compact 티어, 또는 Diffusers 트리) | generate | 50 / 3.0 |
 
 ## Probe
 
@@ -557,6 +558,32 @@ MLX_ENABLE_TF32=0 MLXCEL_LLADA_IMAGE_ORACLE_DIR=<oracle --out> \
 ```
 
 테스트는 `models/mlx/llada-image-turbo`와 `models/mlx/llada-image`를 읽습니다(`MLXCEL_LLADA_IMAGE_TURBO`, `MLXCEL_LLADA_IMAGE_BASE`). `MLXCEL_LLADA_IMAGE_OUT`은 PNG를 저장합니다. fixture는 커밋되지 않았습니다(oracle이 케이스별로 전체 해상도 텐서를 저장함). `MLXCEL_LLADA_IMAGE_ORACLE_DIR`이 없으면 테스트는 모든 케이스를 건너뜁니다.
+
+## MOSS-Image (`moss_image`)
+
+`src/imagegen/moss_image/`는 `felix-ab/moss-image-mlx`(그 자체가 OpenMOSS의 `pipeline_moss_image.py`를 연산 단위로 미러링한 것)를 OpenMOSS MOSS-Image SFT 체크포인트, 즉 JSON 레이아웃 제어를 갖춘 5B 이중 언어 텍스트 렌더링 DiT용으로 이식한 것입니다. 공개된 MLX 티어(`VisualInference/MOSS-Image-SFT-MLX-8bit`, `-compact`, 그리고 Base 변형)와 원본 Diffusers 트리를 로드합니다.
+
+구성 요소: 프롬프트 conditioner로서의 Qwen3.5-9B 언어 backbone(`text_encoder/`, mlxcel의 Qwen3.5 로더를 통하며 체크포인트의 비전 타워는 건너뜀), 타임스텝마다 공유 adaLN modulation 하나를 쓰는 42블록, 폭 3072의 single-stream transformer, 이미지 다음 텍스트로 이어지는 joint 시퀀스에 대한 4축 RoPE(row, time, height, width), 헤드별 RMS 정규화된 q/k와 SiTU-gated feed-forward, 그리고 FLUX.2 VAE decoder(`vae/`, 공유 `Flux2Vae`를 통하며 distilled decoder의 96/192/384/384 폭은 `decoder_block_out_channels`에서 옴).
+
+| 체크포인트 | Steps / guidance | 스케줄 |
+|------------|------------------|----------|
+| SFT MLX 8비트 / compact, Base MLX 8비트 | 50 / 3.0 | 1000-step 학습 그리드에 맞춰진 sigma 위의 flow-match Euler, shift 5, f32 latent. negative 분기는 블록 22를 건너뜀 |
+
+- **모드.** text-to-image 전용입니다. 체크포인트에 편집 task가 없으므로 `task: edit` 요청은 아무것도 로드되기 전에 거부됩니다.
+- **크기.** 너비와 높이는 256에서 2048 사이의 16의 양의 배수이며, 공식 크기는 1024x1024입니다.
+- **프롬프트.** chat template은 `<|im_start|>user\n{prompt}<|im_end|>\n<|im_start|>assistant\n<think>\n`로 렌더링되며(사용자 메시지 하나, generation prompt, `enable_thinking=True`), conditioner의 **final-norm** hidden state가 4096 토큰에서 잘려 transformer의 context가 됩니다.
+- **레이아웃 프롬프트.** JSON 레이아웃(`[y_min, x_min, y_max, x_max]` box, 캔버스 중심이 원점)은 별도 옵션이 아니라 프롬프트의 일부입니다.
+- **메모리.** 세 단계는 차례로 로드되고 해제되므로(conditioner, transformer, VAE decoder 순) 요청은 단계들의 합이 아니라 가장 큰 단계에서 피크를 찍습니다. 1024x1024 이미지 기준 8비트 티어에서 약 9.3 GB, compact 티어에서 7.4 GB입니다. `n > 1`은 이 단계 구분을 유지하기 위해 VAE가 로드되기 전에 모든 이미지를 샘플링합니다.
+- **VAE decode.** 참조 구현과 같이, 샘플링된 latent는 batch-norm 역정규화, unpatchify 후 디코딩됩니다(`Flux2Vae::decode_packed_latents`). 공개된 MLX 티어는 FLUX.2 VAE decoder만 제공하며 그 통계를 `bn.*`이 아니라 최상위 `running_mean` / `running_var`로 저장합니다. VAE 로더는 두 표기를 모두 읽으며 둘 다 없는 decoder는 거부됩니다.
+
+### 참조 구현과 다른 MOSS-Image 부분
+
+- **노이즈.** 참조 구현은 공식 시드가 비트 단위로 재현되도록 torch CPU generator에서 초기 latent를 뽑습니다. 이 포트는 같은 시드로 MLX의 generator에서 뽑습니다. 분포와 이후의 모든 수학은 일치하지만, 주어진 시드가 참조 구현의 정확한 이미지를 재현하지는 않습니다.
+- **`precise` 모드 없음.** 참조 구현의 선택적 fp32 residual stream은 구현되지 않았습니다. 포트는 체크포인트 dtype으로 실행하며, 이는 참조 포트가 공개된 8비트 및 compact 티어를 검증한 모드입니다.
+
+### MOSS-Image 검증
+
+참조 구현에 대한 수치 일치는 측정되지 않았으며, 이 모듈에는 체크포인트로 게이트된 테스트가 아직 없습니다. 기여자는 M4에서 `mlxcel-server --image-model`을 통해 `VisualInference/MOSS-Image-SFT-MLX-compact`를 end to end로 렌더링했습니다(512x512, 12 steps, CFG 3.0에서 읽을 수 있는 프롬프트 텍스트가 렌더링됨). 같은 체크포인트는 ROCm(gfx1151, `mlxcel generate-image`, 512x512, 12 steps, CFG 3.0, 로드 포함 약 2분)에서도 렌더링됩니다. 같은 시드에서 batch-norm 역정규화 수정 이전의 decode는 색이 바랜 이미지(픽셀 std 37.6)를 냈고, 수정된 decode는 프롬프트 텍스트의 철자가 올바른 전체 대비(픽셀 std 64.4)를 냅니다. 단위 테스트는 스케줄, probe, chat template, RoPE 테이블, 그리고 모양이 잘못되었거나 맞지 않는 체크포인트를 어떤 MLX 연산이 실행되기 전에 오류로 바꾸는 로드 시점 가중치 shape 검사를 다룹니다.
 
 ## 검증
 

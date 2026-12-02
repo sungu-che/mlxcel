@@ -4,7 +4,7 @@
 
 같은 인터페이스는 독립형 이미지 encoder 특징도 노출합니다. DINOv2는 레지스트리에서 처음으로 활성화된 패밀리이며, 이후의 dense 모델 포트는 이 encoder와 공유 파일 계약을 재사용합니다.
 
-오프라인 비전 표면에는 `predict` 패밀리 여덟 개와 `detect`의 RF-DETR이 포함됩니다. task는 체크포인트나 입력 종류에서 선택됩니다.
+오프라인 비전 표면에는 `predict` 패밀리 아홉 개와 `detect`의 RF-DETR이 포함됩니다. task는 체크포인트나 입력 종류에서 선택됩니다.
 
 ```bash
 mlxcel predict \
@@ -26,6 +26,11 @@ mlxcel predict \
   --output outputs/depth
 
 mlxcel predict \
+  --model models/DepthPro2-S \
+  --image photo.jpg \
+  --output outputs/metric-depth
+
+mlxcel predict \
   --model models/sam3-bf16 \
   --image cats.jpg \
   --prompt "a cat" \
@@ -39,6 +44,7 @@ mlxcel predict \
 | Sapiens2 | `predict`; `sapiens2` | `pose`, `seg`, `normal`, `pointmap`, `matting`, `backbone` | 모든 task가 `result.safetensors`와 `meta.json`을 기록함. 비어 있지 않은 pose는 `keypoints.json`도 기록함. `seg`는 `segmentation.png`, `normal`은 `normal.png`를 기록함 |
 | SAM 3 | `predict`; `sam3_video`, `sam3` | 이미지: `detect`, `segment`. tracker 체크포인트: `detect`, `segment`, `track` | `result.safetensors`, `meta.json`, `instances.json`. 이미지 mask는 `masks/000.png` 같은 형태, 비디오 mask는 `masks/f000012_o003.png` 같은 형태. `detect`는 mask PNG를 기록하지 않음 |
 | Video Depth Anything | `predict`; `video_depth_anything` | `depth` | `result.safetensors`, `meta.json`. 정지 이미지는 `depth.png`, 비디오 프레임은 `depth/000000.png`, `depth/000001.png`, ... |
+| Depth Pro 2 | `predict`; `depth_pro_2` | `depth` | `result.safetensors`(미터 단위 `depth`, `inverse_depth`), `meta.json`(`focallength_px`). 정지 이미지는 `depth.png`, 비디오 프레임은 `depth/000000.png`, `depth/000001.png`, ... |
 | MoGe3 | `predict`; `moge3` | `geometry` | `result.safetensors`, `meta.json`, `depth.png`, `normal.png`, `mask.png` |
 | SAM 3.1 | `predict`; `sam3.1_video`, `sam3.1` | `detect`, `segment`, `track` | `result.safetensors`, `meta.json`, `instances.json`. 이미지 mask는 `masks/000.png` 같은 형태, 비디오 mask는 `masks/f000012_o003.png` 같은 형태. `detect`는 mask PNG를 기록하지 않음 |
 | SAM 3D Objects | `predict`; `sam3d_objects` | `mesh` | 항상 `result.safetensors`, `meta.json`. 선택한 형식에 따라 `mesh.obj` 또는 `gaussian.ply`, 선택적으로 `gaussian_4.ply` |
@@ -49,7 +55,7 @@ mlxcel predict \
 
 DINOv2는 표준 Hugging Face 체크포인트와 register token이 있는 체크포인트를 모두 받아들입니다. predictor는 체크포인트의 `preprocessor_config.json`을 따릅니다. RGB로 변환하고, Pillow 호환 bicubic uint8 반올림으로 짧은 변을 resize하고, center crop하고, rescale하고, 설정된 채널 통계로 정규화합니다. 이 파일이 없으면 공개 체크포인트 기본값인 짧은 변 256 픽셀, 224x224 center crop, 255로 나누기, ImageNet 정규화를 사용합니다. `last_hidden_state`는 class token과 모든 register token을 유지하고, `pooler_output`은 정규화된 class token이며, `hidden_patch_tokens`는 공간 patch만 담습니다. 비디오 입력은 거부됩니다.
 
-`--image`와 `--video` 중 정확히 하나가 필요합니다. 선택한 패밀리가 해당 입력에 대한 기본값을 선언하면 `--task`를 생략할 수 있습니다. `--prompt`는 반복할 수 있습니다. `--boxes`도 반복할 수 있으며 세미콜론으로 구분한 픽셀 `x1,y1,x2,y2` box를 받습니다. prompt를 지원하지 않는 패밀리는 두 플래그를 모두 거부합니다. `--opts`는 JSON 객체여야 하며, 명령은 predictor를 호출하기 전에 선택한 task를 `task` 아래에, prompt 문자열을 `prompts` 아래에, 파싱된 숫자 box를 `boxes` 아래에 추가합니다. 비디오 샘플링은 기본적으로 최대 32프레임을 유지하며 `--max-frames`로 이 상한을 바꿉니다. `--target-fps`가 없으면 Video Depth Anything과 SAM tracking은 상한까지의 연속된 앞부분을 유지하고, `--target-fps`를 주면 시간 기반 균등 샘플링을 사용합니다. 명령은 디코딩된 RGBA 최악 크기가 512 MiB를 넘는 샘플 집합을 ffmpeg가 디코딩하기 전에 거부합니다. 출력 디렉터리는 없으면 생성됩니다. 표준 이름의 기존 파일은 교체되고 관련 없는 파일은 유지됩니다.
+`--image`와 `--video` 중 정확히 하나가 필요합니다. 선택한 패밀리가 해당 입력에 대한 기본값을 선언하면 `--task`를 생략할 수 있습니다. `--prompt`는 반복할 수 있습니다. `--boxes`도 반복할 수 있으며 세미콜론으로 구분한 픽셀 `x1,y1,x2,y2` box를 받습니다. prompt를 지원하지 않는 패밀리는 두 플래그를 모두 거부합니다. `--opts`는 JSON 객체여야 하며, 명령은 predictor를 호출하기 전에 선택한 task를 `task` 아래에, prompt 문자열을 `prompts` 아래에, 파싱된 숫자 box를 `boxes` 아래에 추가합니다. 비디오 샘플링은 기본적으로 최대 32프레임을 유지하며 `--max-frames`로 이 상한을 바꿉니다. `--target-fps`가 없으면 Video Depth Anything, Depth Pro 2, SAM tracking은 상한까지의 연속된 앞부분을 유지하고, `--target-fps`를 주면 시간 기반 균등 샘플링을 사용합니다. 명령은 디코딩된 RGBA 최악 크기가 512 MiB를 넘는 샘플 집합을 ffmpeg가 디코딩하기 전에 거부합니다. 출력 디렉터리는 없으면 생성됩니다. 표준 이름의 기존 파일은 교체되고 관련 없는 파일은 유지됩니다.
 
 Sapiens2는 정지 이미지를 받습니다. task 체크포인트는 정확히 자신의 task 하나만 노출하므로 `--task`는 선택 사항입니다. Pose는 픽셀 공간 `xyxy` box 배열로 최대 16개의 `boxes`와 boolean `flip_test`를 받습니다. 활성화 메모리 피크를 제한하기 위해 box를 한 번에 하나씩 처리합니다. `boxes`를 생략하면 pose는 전체 이미지에 대해 실행됩니다. 빈 배열은 유효한 빈 pose 텐서를 만듭니다. mlxcel은 box를 이미지 범위로 clip하고, 형식이 잘못되었거나 유한하지 않거나 퇴화한 box는 거부합니다. pose 경로는 upstream의 종횡비 crop, affine warp, flip-pair 재매핑, DARK refinement, unbiased data processing(UDP) 좌표 변환을 그대로 유지합니다. 사람 detector는 실행하지 않습니다.
 
@@ -120,6 +126,33 @@ MoGe3는 큰 decoder, sparse-refiner, 유지되는 출력 그래프를 구성하
 비디오의 경우 사용 가능한 각 프리뷰는 `<tensor-key>/000000.png`, `<tensor-key>/000001.png` 등으로 기록됩니다. 프리뷰 정규화는 `meta.json`에 기록된 것과 같은 텐서 전체 범위를 사용합니다.
 
 인스턴스 writer는 모든 mask 행이 인스턴스의 `mask_index`로 정확히 한 번씩 참조될 것을 요구합니다. predictor가 `boxes` 또는 `scores` 텐서를 제공하면 그 값은 인스턴스 레코드와 일치해야 하고, 제공하지 않으면 writer가 그 레코드로부터 텐서를 합성합니다.
+
+## Depth Pro 2 metric depth
+
+Depth Pro 2(`depth_pro_2`)는 정지 이미지 또는 비디오 클립의 metric depth를 예측합니다. Apple의 참조 코드를 따르는 mlx-vlm의 `depth_pro_2`(Blaizzy/mlx-vlm#2777)에서 이식되었으며, 체크포인트는 Apple의 초점 거리 추정기(`fov: true`)를 번들하고 F32 가중치를 저장하는 `nativ-community/DepthPro2-S`, `-B`, `-L`, `-H` MLX 변환본입니다. 네트워크는 클립의 프레임들에 걸쳐 함께 attention을 수행하는 cross-frame 블록을 가진 DINOv3 ViT(S, B, L은 GELU MLP, H+는 SwiGLU), DPT decoder, 그리고 입력 해상도에서 focal 정규화된 inverse depth를 반환하는 head로 구성됩니다.
+
+```bash
+mlxcel predict --model models/DepthPro2-S --image photo.jpg --output outputs/photo
+mlxcel predict --model models/DepthPro2-S --image photo.jpg --opts '{"f_px": 1200}' --output outputs/photo
+mlxcel predict --model models/DepthPro2-S --video clip.mp4 --max-frames 64 \
+  --opts '{"window": 16, "overlap": 4}' --output outputs/clip
+```
+
+입력은 `[0, 1]`로 스케일된 RGB(8비트는 255로, 16비트는 65535로 나누고 float 이미지는 그대로)이며, alpha는 버려지고, ImageNet 정규화 후 32의 배수로 edge-padding되며, 출력은 다시 잘라냅니다. `result.safetensors`는 미터 단위 `depth`와 `inverse_depth`를 담으며 이미지는 `(H, W)`, 비디오는 `(T, H, W)`이고 `depth = f_px / (W * inverse_depth)`이므로 inverse depth 0은 무한 depth입니다(프리뷰는 0으로 기록). `meta.json`은 `focallength_px`, `focal_source`(`estimated` 또는 `f_px`), 추정기가 실행된 경우 프레임별 `fov_degrees`(`[horizontal, vertical]`), 비디오의 경우 `mode`, `window`, `overlap`을 기록합니다.
+
+`--opts`는 다음을 받습니다:
+
+| 키 | 기본값 | 의미 |
+|---|---|---|
+| `f_px` | 추정 | 픽셀 단위 초점 거리이며 양의 유한한 수. 초점 추정기를 건너뜁니다. |
+| `window` | 16 | 클립당(buffered) 함께 attention을 수행하거나 attention ring(unbuffered)에 유지되는 비디오 프레임 수. 1 이상. |
+| `overlap` | 4 | buffered 모드 전용: 각 클립이 이전 클립에서 다시 예측하고 선형 램프로 크로스페이드하는 프레임 수. `window`보다 작아야 합니다. |
+| `mode` | `buffered` | `buffered`는 겹치는 클립을 예측하고, `unbuffered`는 마지막 `window` 프레임의 prefix와 patch key/value ring을 기준으로 한 번에 한 프레임씩 예측합니다. |
+| `focal_checkpoint` | 없음 | 번들된 추정기가 없는(`fov: false`) 체크포인트를 위한 `apple/DepthPro2-focal` 디렉터리. 번들된 추정기가 우선합니다. |
+
+그 외의 키는 이름과 함께 거부됩니다. `f_px`가 없으면 이미지의 초점 거리는 그 이미지에 대한 추정기에서, 비디오의 초점 거리는 처음 `window` 프레임에 대한 중앙값(짝수 개이면 아래쪽 가운데 프레임)에서 얻습니다. 번들된 추정기도 `focal_checkpoint`도 없는 체크포인트는 `f_px`가 필요합니다. 비디오의 모든 프레임은 같은 크기여야 합니다. PyTorch 레이아웃의 `apple/DepthPro2-*` 체크포인트는 동일한 convolution relayout을 통해 로드되며(이미 MLX 레이아웃인 커널은 다시 transpose되지 않음), 그 `config.json`에는 `model_type`이 없으므로 `mlxcel predict`가 인식하려면 디렉터리에 `"model_type": "depth_pro_2"`를 추가해야 합니다.
+
+실행 전에 predictor는 backbone, decoder 폭, 패딩된 크기, 클립 길이로부터 가장 큰 단계(초점 추정기의 패스, attention 점수 블록 하나를 가진 trunk, 또는 전체 해상도 head를 가진 decoder에 streaming cache를 더한 것)의 디바이스 working set을 추정합니다. 추정치가 3 G 값(f32로 12 GiB)을 넘거나 호스트 버퍼가 512 M 값을 넘는 입력은 `window` 또는 `--max-frames`를 지명하는 메시지와 함께 거부합니다. decoder 항은 GB10에서 측정한 디바이스 피크로 보정되었으며 추정은 거기서 보수적입니다. 측정된 피크는 640x480 정지 이미지부터 3840x2160, 16프레임 클립까지 추정치의 0.12~0.77이었습니다. 상한은 고정 상수이며 디바이스 메모리나 `MLXCEL_MEMORY_LIMIT`을 따르지 않습니다. 추정에 따르면 S는 12메가픽셀 정지 이미지(어느 방향이든 3024x4032)와 1080p의 16프레임 joint window를 받아들이고, B는 4K 정지 이미지는 받지만 12메가픽셀은 받지 않으며, L은 1080p 정지 이미지는 받지만 4K는 받지 않고, H+는 1080p 정지 이미지는 받지만 4K 정지 이미지나 1080p의 16프레임 window는 받지 않습니다. GPU 메모리가 12 GiB에 가중치를 더한 값보다 작은 머신에서는 허용된 입력도 메모리가 부족할 수 있고, 메모리가 큰 머신에서는 상한이 들어맞을 입력을 거부합니다. 기본 `MLX_ENABLE_TF32`에서 S는 GB10에서 4K 정지 이미지를 실행하며, 12메가픽셀(3024x4032, 어느 방향이든)에서는 cuDNN convolution plan이 3,137,901,712바이트의 workspace를 요구하는데 MLX의 CUDA 백엔드는 크기를 32비트 `int`에 보관하므로 이를 올바르게 할당하지 못해, 메모리가 비어 있는데도 프로세스가 `cudaMallocAsync ... out of memory`로 중단됩니다. CUDA에서 `MLX_ENABLE_TF32=0`이면 cuDNN에 MLX가 올바르게 할당하지 못하는 수 기가바이트 workspace의 FFT convolution plan만 남을 수 있으며, GB10에서는 약 1760x990 이상의 B 입력이나 4K의 S 입력이 프로세스를 중단시킵니다. Attention은 점수 블록이 2^28 값을 넘으면 query를 청크로 나누어, MLX가 점수를 materialize하는 곳에서 메모리를 제한합니다.
 
 ## Promptable segmentation과 tracking
 

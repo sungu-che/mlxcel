@@ -42,16 +42,22 @@ MkDocs 페이지가 추가되더라도 독립적인 Markdown 파일로 읽을 �
 27. `vision-model-scope.md` - detection, segmentation, 3D body, grounding, 이미지·비디오 생성 패밀리의 범위 기록: 지원되는 것, 포트 이슈와 함께 image-generation 및 dense-prediction 에픽으로 이동한 것, 범위 밖으로 남은 것, 범위를 재설정하는 기준.
 28. `dense-prediction.md` - `mlxcel predict` 이미지/비디오 CLI, 텐서 및 프리뷰 파일 계약, 공유 보간/전처리 API, 패밀리 등록 가이드.
 29. `macos-memory.md` - macOS 메모리 가드레일: 현재 사용 가능한 메모리와 예약량, 풋프린트 메트릭, 선택적 가중치 배선(weight wiring), 단계적 확장, soak 절차.
+30. `decisions.md` - 타입이 지정된 decisions API(`POST /v1/decisions`, `--decision-model`, `mlxcel decide`): 요청 스키마, 정확한 메시지를 가진 여덟 가지 검증 규칙, 응답 형태, 오류 코드, decision 모델이 등록되는 방식.
+31. `docker.md`와 `kubernetes.md`(한국어: `docker.ko.md`, `kubernetes.ko.md`) - CUDA 컨테이너 이미지와 Helm 차트: 태그, GPU 호스트 요구 사항, 볼륨과 커널 캐시 신뢰 규칙, 상태 확인(health), 종료, API 키, 라우터 모드, 메트릭, `oci://ghcr.io/lablup/charts/mlxcel`에서 차트 설치, 그리고 검증되지 않은 부분.
 
 ## mlxcelverse 유지보수
 
-[cuda-oxide 타당성 검토](mlxcelverse/cuda-oxide-feasibility.md)는 Rust로 작성된 선택적 CUDA 커널, MLX 통합 경계, 하드웨어/툴체인 제약 사항 및 제안된 검증 계획을 평가합니다.
+[cuda-oxide 타당성 검토](mlxcelverse/cuda-oxide-feasibility.md)는 Rust로 작성된 선택적 CUDA 커널, MLX 통합 경계, 하드웨어/툴체인 제약 사항 및 제안된 검증 계획을 평가합니다. 해당 실험은 `mlxcelverse/cuda-oxide-smoke-evidence.md`(#2831), `mlxcelverse/cuda-oxide-fused-norm-evidence.md`(#2832), `mlxcelverse/cuda-oxide-mlx-adapter-evidence.md`(#2833, `fused_add_rms_norm` 뒤의 기본 비활성 MLX 어댑터), `mlxcelverse/cuda-oxide-benchmark-evidence.md`(#2834, GB10 벤치마크와 기록된 결과: 정확하지만 이점 없음, 중단 권고)에 기록되어 있습니다.
 
 `mlxcelverse/rocm-overlay.md`는 ROCm 오버레이를 MLX pin 및 그 기반이 되는 NripeshN/mlx 포크와 동기화된 상태로 유지하는 절차이며, `scripts/mlxcelverse/` 도구와 `make verify-rocm-overlay` 게이트를 포함합니다. `mlxcelverse/upstream/`에는 제출되지 않은 채 과거 참고용으로 보관되는 포크 측 수정 패키지가 있습니다. 포크에 대한 수정은 오버레이에 남기며 NripeshN/mlx에는 PR을 보내지 않습니다. 해당 README가 색인입니다.
 
 ## 아키텍처 결정 기록(ADR)
 
 `adr/`에는 번호가 매겨진 Architecture Decision Record가 있으며, 파일당 하나의 중요한 결정을 담고, Accepted 상태가 되면 변경할 수 없습니다. 색인은 `adr/README.md`를 참고하십시오.
+
+## 기술 보고서
+
+`../TECHNICAL_REPORTS/`에는 병합된 변경마다 하나씩, 영어와 한국어로 된 기술 보고서가 있으며, 변경이 무엇을 했는지, 어떻게 검증되었는지, 무엇을 미결로 남겼는지를 기록합니다. 보고서는 마이너 릴리스 라인별 폴더(`0.8/`, `0.9/`)로 묶여 있으며, `../TECHNICAL_REPORTS/README.md`가 구조와 등록 규칙을 설명합니다. 릴리스된 각 라인에는 `<X.Y>/README.md`에 PR 번호별로 생성된 인덱스가 있으며(`make reports-index`), `make reports-index-current`는 개발 중인 라인의 인덱스를 출력합니다.
 
 ## MkDocs 매뉴얼
 
