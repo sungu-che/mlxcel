@@ -22,8 +22,25 @@ TurboQuant 알고리즘(PolarQuant rotation, Lloyd-Max codebook, layer-aware V �
 | `turbo4` / `turbo4-sym` | `KVCacheMode::Turbo4` | 4-bit TurboQuant K 및 V. K 쪽 quantization은 품질에 민감하므로 검증/allowlist에 등록된 계열에서만 사용하십시오. |
 | `turbo4-delegated` | `KVCacheMode::Turbo4Delegated` | V 쪽의 hot/cold 분할과 packed cold 저장소. 대상 하드웨어에서 속도를 검증하십시오. |
 | `fp16+turbo3` / `turbo3-asym` / `turbo3` | `KVCacheMode::Turbo3Asym` | FP16 K, 3-bit TurboQuant V. Turbo4 V보다 공격적입니다. |
+| `fp8` / `fp8_e4m3` | `KVCacheMode::Fp8E4m3` | 서버의 paged KV pool에 FP8 E4M3으로 K와 V를 저장. CUDA sm_89+ 전용([FP8 paged KV pool](#fp8-paged-kv-pool) 참조). |
 
 대칭 Turbo3은 노출되지 않습니다.
+
+### FP8 paged KV pool
+
+`--cache-type-k fp8 --cache-type-v fp8`(별칭 `fp8_e4m3`, vLLM의 `--kv-cache-dtype fp8`와 같은 E4M3 형식)은 `mlxcel-server`의 paged KV pool을 FP8 E4M3으로 저장합니다(issue #3666). K와 V는 둘 다 fp8이어야 하거나 둘 다 아니어야 하며, 한 쪽만 지정하면 두 값을 모두 밝히는 startup 오류가 발생합니다. CUDA backend와 compute capability 8.9 이상의 GPU가 필요하고, 그 밖의 환경에서는 명시적 플래그가 메시지 안에 compute capability를 담아 startup 시점에 실패하며 조용히 fallback하지 않습니다. `mlxcel generate`, chat REPL, `bench_decode`는 dense cache를 유지하면서 이 값을 거부합니다.
+
+| | fp16 | fp8 |
+|---|---|---|
+| pool 저장 | f16/bf16 | `uint8` E4M3 바이트, layer와 side당 scalar scale 하나 |
+| 요소당 바이트 | 2 | 1 |
+| fused decode | v1, v2, cascade | v2(fp8 port); v1과 cascade는 제외되어 flat v2 launch 또는 gather 경로를 사용 |
+| gather fallback | f16 행 | SDPA 전에 dequantize하여 compute dtype로 변환 |
+| prefill attention | pool 행 | pool에서 dequantize한 history, 방금 쓴 chunk은 계산된 정밀도 그대로 |
+
+KV 플래그가 주어지지 않았는데 체크포인트가 FP8 KV cache를 선언하면, 서버는 지원하는 기기에서 fp8을 선택하고 `KV cache dtype: fp8_e4m3 (from checkpoint kv_cache_quant_algo)`를 로그로 남깁니다. 그 선언은 `hf_quant_config.json`(`quantization.kv_cache_quant_algo: "FP8"`, ModelOpt) 또는 `config.json`의 `quantization_config`(`kv_cache_quant_algo: "FP8"`, 혹은 `kv_cache_scheme: {type: float, num_bits: 8}`)에서 읽습니다. Metal이나 더 오래된 GPU에서는 그런 체크포인트도 info 로그 한 줄과 함께 f16을 유지합니다. `--cache-type-k f16 --cache-type-v f16`으로 해제할 수 있습니다. 체크포인트가 layer별 `k_scale` / `v_scale` 텐서(`*.k_proj.k_scale`, `*.v_proj.v_scale`)을 담고 있으면 이를 읽고, 그렇지 않으면 vLLM과 마찬가지로 모든 scale이 1.0이며 +-448을 넘는 값은 saturate됩니다.
+
+FP8은 pool의 속성이지 sequence의 cache 속성이 아닙니다: KV가 paged pool에 있는 모든 layer는 E4M3으로 저장하고, dense cache에 남는 layer는 f16으로 저장합니다. CUDA에서는 플래그나 체크포인트가 fp8을 선택하면 pool을 사용하는 계열(Llama, Qwen 및 그 밖의 pool 기반 dense 계열)이 기본으로 FP8을 저장하며, issue #3668로 CUDA의 paged sliding state가 다시 켜진 뒤 layer가 pool에 놓이는 Gemma 4도 마찬가지입니다. 따라서 FP8 KV를 선언하는 Gemma 4 체크포인트, 예를 들어 31B NVFP4는 CUDA sm_89 이상에서 기본으로 pool에 FP8을 저장합니다(그 체크포인트는 이 기본값이 바뀔 때 시험되지 않았고, 측정은 FP8을 선언하지 않는 12B 4bit로 수행되었습니다). `MLXCEL_PAGED_SLIDING=0`은 Gemma 4를 sequence별 dense cache로 되돌리며 그곳은 f16을 유지합니다. 시작 시 memory 계획과 block 예산은 pool 안의 layer에 대해 요소당 1바이트를 계산하므로, 같은 바이트 예산으로 block을 두 배 들일 수 있습니다. KV가 pool에 있지 않은 모델(모델 소유 상태, dense decode backend, `MLXCEL_PAGED_SLIDING=0`의 Gemma 4)은 f16을 유지합니다: 서버는 fp8이 적용되지 않는다고 경고하고 f16으로 계획하며, f16 실행과 같은 토큰을 내놓습니다. disaggregated serving(prefill 전용 또는 decode 전용 노드)은 block을 넘길 때 scale 없는 f16 block을 실으므로 역시 f16을 유지합니다. router가 `--models-dir`에서 불러오는 모델은 아직 체크포인트 선언을 읽지 않으므로, 그곳에서는 플래그를 명시적으로 지정하십시오. `--kv-bits`는 KV 플래그로 간주되므로 이 역시 체크포인트 기본값을 해제합니다.
 
 ## 측정된 속도와 메모리 절충
 

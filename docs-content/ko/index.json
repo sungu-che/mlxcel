@@ -66,6 +66,11 @@
       "titleKo": "분산 추론"
     },
     {
+      "name": "docker.md",
+      "slug": "docker",
+      "titleKo": "Docker에서 mlxcel 실행하기"
+    },
+    {
       "name": "embeddings.md",
       "slug": "embeddings",
       "titleKo": "임베딩 및 리랭킹 API와 CLI"
@@ -99,6 +104,11 @@
       "name": "installation.md",
       "slug": "installation",
       "titleKo": "설치"
+    },
+    {
+      "name": "kubernetes.md",
+      "slug": "kubernetes",
+      "titleKo": "Kubernetes에서 mlxcel 실행하기"
     },
     {
       "name": "kv-contents-reproducer-spec.md",

@@ -2,7 +2,7 @@
 
 decision 모델은 생성된 텍스트 대신, 상태(state)에 대한 이름 있는 질문에 보정된(calibrated) 확률로 답합니다. 예를 들어 티켓을 `billing`으로 라우팅하거나, 스크린샷을 `low`에서 `high`까지로 평가하거나, 대화 기록이 환불을 요청하는지를 말해 줍니다. mlxcel은 이를 `POST /v1/decisions`, `--decision-model` 서버 플래그, 오프라인 `mlxcel decide` 명령으로 제공합니다. 계약은 mlx-vlm의 공유 decision API([`decision.py`](https://github.com/Blaizzy/mlx-vlm/blob/main/mlx_vlm/decision.py), [`decide.py`](https://github.com/Blaizzy/mlx-vlm/blob/main/mlx_vlm/decide.py), [`server/decisions.py`](https://github.com/Blaizzy/mlx-vlm/blob/main/mlx_vlm/server/decisions.py))이며 검증 메시지도 포함하므로, mlx-vlm에 맞춰 작성된 클라이언트는 같은 응답을 받습니다.
 
-**현재 상태.** API 표면(요청 검증, worker, 라우트, 서버 플래그, CLI)은 구현되어 있습니다. 다섯 개 계열이 포팅되어 있으며, LiquidAI d1-3B(#2367), Decider-2b(#2359), Clef(#2365), Laya(#2363), LiquidAI d1-omni(#2368)입니다. [지원되는 decision 모델](#supported-decision-models)을 참조하십시오. 어느 계열도 인식하지 못하는 체크포인트는 `<path> is not a decision checkpoint`로 거절됩니다.
+**현재 상태.** API 표면(요청 검증, worker, 라우트, 서버 플래그, CLI)은 구현되어 있습니다. 일곱 개 계열이 포팅되어 있으며, LiquidAI d1-3B(#2367), Decider-2b(#2359), Clef(#2365), Laya(#2363), LiquidAI d1-omni(#2368), 그리고 LFM3 기반의 LiquidAI d1-2B와 d1-Omni-2B(#3218)입니다. [지원되는 decision 모델](#supported-decision-models)을 참조하십시오. 어느 계열도 인식하지 못하는 체크포인트는 `<path> is not a decision checkpoint`로 거절됩니다.
 
 ## 지원되는 decision 모델
 
@@ -13,6 +13,8 @@ decision 모델은 생성된 텍스트 대신, 상태(state)에 대한 이름 �
 | Clef, Clef-Flash | `model_type` `clef` | [`nativ-community/clef-flash-MLX-8bit`](https://huggingface.co/nativ-community/clef-flash-MLX-8bit)(검증됨), [`nativ-community/clef-MLX-8bit`](https://huggingface.co/nativ-community/clef-MLX-8bit)(로드되고 응답함. parity 테스트는 하지 않음). `-MLX-NVFP4` / `-MLX-MXFP4` 빌드는 같은 경로로 로드되지만 실행해 보지 않았음 | `choice`, `score`, `bool`(`noul`) | `images`, `videos` |
 | Laya | `model_type` `laya` | [`nativ-community/laya`](https://huggingface.co/nativ-community/laya)(f16, 검증됨) | `choice`, `score`, `bool`(`noul`) | 없음 |
 | LiquidAI d1-omni | `model_type` `d1_omni` | [`LiquidAI/d1-omni-600M`](https://huggingface.co/LiquidAI/d1-omni-600M)(f32, 검증됨), [`LiquidAI/d1-omni-600M-MLX-8bit`](https://huggingface.co/LiquidAI/d1-omni-600M-MLX-8bit)(README 텍스트 요청에서 같은 답). `-MLX-fp16`은 같은 경로로 로드되지만 실행해 보지 않았음. 4-bit보다 8-bit를 권장하며, upstream은 4-bit에서 상당한 비율의 답이 바뀐다고 측정함 | `choice`, `score`(2~10 레벨), `bool`(`noul`) | `images`, `audio`(요청마다 둘 중 하나) |
+| LiquidAI d1-2B (LFM3-VL) | `model_type`이 `lfm3_vl`(또는 `lfm3-vl`)이고 `architectures` 또는 `auto_map.AutoModel`이 `D1Model`로 끝남 | [`LiquidAI/d1-2B`](https://huggingface.co/LiquidAI/d1-2B)(bf16, 검증됨) | `choice`, `score`(2~10 레벨), `bool`(`noul`) | `images` |
+| LiquidAI d1-Omni-2B (LFM3-Omni) | `model_type`이 `lfm3_omni`이고 `architectures` 또는 `auto_map.AutoModel`이 `D1Model`로 끝남 | [`LiquidAI/d1-Omni-2B`](https://huggingface.co/LiquidAI/d1-Omni-2B)(bf16, 검증됨) | `choice`, `score`(2~10 레벨), `bool`(`noul`) | `images`, `audio` |
 
 ### LiquidAI d1-3B
 
@@ -89,6 +91,25 @@ mlxcel decide -m LiquidAI/d1-omni-600M --image cats.jpg \
   --questions '{"cats": {"type": "choice", "instructions": "How many cats are there?", "criteria": {"one": "One", "two": "Two", "more": "Three or more"}}}'
 mlxcel decide -m LiquidAI/d1-omni-600M --audio voice.flac --state "Voice note from a user." \
   --questions '{"topic": {"type": "choice", "instructions": "What is the speaker talking about?", "criteria": {"food": "Food and meals", "travel": "Travel and transport", "weather": "The weather"}}}'
+```
+
+### LiquidAI d1-2B and d1-Omni-2B (LFM3)
+
+`LiquidAI/d1-2B`와 `LiquidAI/d1-Omni-2B`(`src/decision/d1_lfm3/`)는 LFM3 기반의 d1 System One 모델로, mlx-vlm의 [`models/d1_lfm3_vl`](https://github.com/Blaizzy/mlx-vlm/tree/main/mlx_vlm/models/d1_lfm3_vl)과 `d1_lfm3_omni`(merge `29e033ae`)에서 포팅했습니다. 이미 포팅된 LFM3-VL과 LFM3-Omni 스택을 재사용합니다: LFM3 텍스트 backbone, vision tower와 projector, audio encoder와 projector, 이미지/audio processor입니다. prompt, question, packing, set-mask, calibration 코드는 체크포인트에 LFM Open License v1.0으로 함께 동봉된 System One 코드에서 파생되었습니다(`NOTICE` 참조). 두 체크포인트 모두 `model_type: lfm3_vl` / `lfm3_omni`를 유지하고 `architectures: ["D1Model"]`을 선언하므로 생성 loader가 d1 메시지로 이를 거절하며, `mlxcel generate`는 계속 이를 거절하고 `--decision-model`과 `mlxcel decide`만 여기로 라우팅합니다. 일반 LFM3-VL 또는 LFM3-Omni 체크포인트를 `--decision-model`에 넘기면 거절됩니다.
+
+- **Prompt.** system turn이 없는 ChatML입니다: `<bos><|im_start|>user\n`, 미디어 마크업(`<|vision_start|>` + merged patch row마다 `<|image|>` 하나, 그마다 `<|vision_end|>`), 그리고 Omni에서는 `<|audio|>` 주위에 같은 span), 이어서 state(`json_only`: 문자열은 그대로, 다른 값은 비ASCII 텍스트를 유지한 채 공백 두 칸으로 들여쓴 JSON) 다음 빈 줄과 `QUESTION:`입니다. state가 null이면 질문이 미디어 뒤에 바로 옵니다. 호출자 텍스트는 escape됩니다: state 안의 special token은 첫 문자 뒤에 zero-width space가 들어가서 읽는 그대로, 그 토큰으로는 인코딩되지 않습니다. 질문 블록은 `A`, `B`, ... 옵션을 설명과 함께(또는 label을, `_`를 공백으로 해석) 나열하고, criteria가 있는 bool은 `Yes:` / `No:` 설명, level 줄은 `0`~`n-1`이며, 모든 접미사는 `<|im_end|>\n<|im_start|>assistant\n thinking</think>`(LFM3 템플릿의 닫힌 reasoning 블록)에서 끝납니다.
+- **Packing and set attention.** 질문은 state 뒤에 `d1_set_size`(두 체크포인트 모두 16)씩 묶어 그룹당 padding 없는 행 하나로 순서대로 실행합니다: prefix와 첫 질문은 하나의 문자열로 토큰화하고, 이후 질문마다 `QUESTION:\n`과 자기 접미사를 덧붙입니다. 모든 토큰은 그룹 id를 지니고(state는 `-1`), full-attention layer는 가산식 set mask `(q < s) | (k < s) | (g[q] == g[k])`를 쓰므로 state는 모든 질문을 읽고 각 질문은 state와 자기 그룹을 읽습니다. sliding layer는 256-token window에서 causal을 유지하고 convolution은 행을 따라 causal입니다. 두 체크포인트 모두 `set` attention만 읽으므로(config는 그 밖의 값을 거절합니다) 모든 묶인 행은 set mask를 지니고, 질문 하나만 담은 행은 그룹이 하나라 모든 토큰이 서로를 보며, 이는 upstream의 reference runner와 같습니다. `usage.input_tokens`는 묶인 행 길이들의 합입니다.
+- **Readout.** `bool`은 단일 토큰 `yes` / `Yes` / `YES`과 `no` / `No` / `NO` 중 가장 좋은 값을 읽습니다. `score`은 숫자 토큰 `0`~`n-1`을 읽습니다. `choice`은 각 옵션에 단일 토큰 코드를 부여합니다: 모든 label이 한 글자이면 label 자체, 아니면 `A`~`Z`까지 26개 옵션, 그 다음에는 체크포인트의 방식(`d1_codes` 1: `00`, `01`, ...; 2: `A`~`Z`까지, 이후 `AA`, `AB`, ...), 그리고 코드가 사용되지 않은 단일 토큰이 아니면 reference fallback pool을 씁니다. 각 slot에서는 tied head의 옵션 행만 계산합니다: slot의 hidden 행에 옵션 토큰들의 embedding 행을 체크포인트 dtype으로 곱하고 결과를 float32로 읽으며, 이는 upstream과 같습니다. 각 옵션은 가장 좋은 형태를 읽고, 점수는 그 질문의 bucket temperature로 나눈 뒤 softmax하여 확률을 얻습니다. 답변은 공유된 형태입니다: `choice`은 argmax에 `metadata.confidence`, `score`은 기댓값 level에 `metadata.confidence`과 `metadata.legend`, `bool`는 true의 확률입니다. 모든 숫자는 소수 넷째 자리까지 반올림됩니다.
+- **Calibration.** 가중치 옆의 `calibration.json`이 `default` temperature(d1-2B는 1.3374, d1-Omni-2B는 3.383)와 bucket별 `temperatures`를 제공합니다: `noul`, `score:<levels>`, `choice:small`(옵션 3개까지), `choice:mid`(8개까지), `choice:large`(26개까지), `choice:inventory`(그 이상). 파일이 없으면 temperature 1이고, `tables`는 타입 지정 답변에 쓰는 것이지만 무시됩니다.
+- **Media.** 이미지는 RGB로 변환되며 면적이 `d1_vision_max_pixels`(두 체크포인트 모두 1,638,400, `D1_VISION_MAX_PIXELS`로 override 가능)을 넘으면 그 면적으로 bicubic 축소된 뒤 LFM3-VL processor에 들어갑니다. 각 이미지와 각 Omni 클립은 요청당 한 번 인코딩되어 묶인 모든 행의 자기 placeholder에 배치되고, 이미지가 먼저, 그 다음 클립이 옵니다. 오디오는 체크포인트 자체의 16 kHz log-mel front end와 encoder입니다. 비디오와 음성 질문은 범위 밖이며 거절됩니다.
+- **Model limits (400).** `multiple: true`인 choice(`d1 multiple-choice questions are not supported yet`), 텍스트 `instructions`이 없는 질문, 2~10 레벨을 벗어난 score입니다. 필요한 단일 토큰 형태가 없는 tokenizer는 upstream의 메시지로 internal error입니다. 공유 gate가 d1-2B의 오디오와 두 모델의 비디오, `multi_label`을 이미 거절합니다.
+- **Parity.** mlx-vlm이 이 Linux host에서 실행되지 않으므로 수치 parity fixture는 커밋되지 않았습니다. deterministic gate는 prompt 텍스트와 토큰 id, readout 그룹, README 티켓의 묶인 id와 group id와 slot, 손으로 만든 두 질문 mask, calibration bucket을 고정하며, forward와 답변 slot은 두 bf16 체크포인트에서 `mlxcel decide`(으)로 실행해 보았습니다. upstream은 bf16이 PyTorch 레퍼런스 대비 확률을 최대 수 hundredth 움직이고 4-bit 변환은 답을 바꾼다고 보고합니다. bf16 또는 8-bit를 사용하십시오.
+
+```bash
+mlxcel decide -m models/d1-2b --state "I was charged twice. Please refund one charge." \
+  --questions '{"refund": {"type": "bool", "instructions": "Is it a refund request?"}}'
+mlxcel decide -m models/d1-omni-2b --audio call.wav \
+  --questions '{"refund": {"type": "bool", "instructions": "Is the speaker asking for a refund?"}}'
 ```
 
 ## 엔드포인트
