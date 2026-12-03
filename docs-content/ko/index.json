@@ -51,6 +51,11 @@
       "titleKo": "코드 수정 가이드라인"
     },
     {
+      "name": "decisions.md",
+      "slug": "decisions",
+      "titleKo": "타입이 지정된 Decisions API 및 CLI"
+    },
+    {
       "name": "dense-prediction.md",
       "slug": "dense-prediction",
       "titleKo": "밀집 예측"
@@ -94,6 +99,11 @@
       "name": "installation.md",
       "slug": "installation",
       "titleKo": "설치"
+    },
+    {
+      "name": "kv-contents-reproducer-spec.md",
+      "slug": "kv-contents-reproducer-spec",
+      "titleKo": "KV contents reproducer 명세 (#2778 기준 1, 후반부)"
     },
     {
       "name": "llama-server-compat.md",
