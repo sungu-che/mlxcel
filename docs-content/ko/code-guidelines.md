@@ -76,13 +76,41 @@ fn repeat_kv(keys: &MlxArray, values: &MlxArray, n_rep: i32) -> ... {
 pub fn create_causal_mask(size: i32, offset: i32) -> UniquePtr<MlxArray> {
 ```
 
-`utils.rs`의 `create_causal_mask`가 실제 사례입니다. "사용하지 않음" 부분은 목록만큼 중요합니다. 몇 번의 릴리스 전에 다른 방식으로 옮겨 간 계열을 기여자가 여전히 공유 helper가 처리해 준다고 가정하지 않도록 막아 주기 때문입니다. 모든 목록은 기억에 의존하지 말고 현재 커밋에서 grep을 실행하여 도출하며, 공개 항목에는 `//`보다 `///` 문서 주석을 사용하여 주석이 rustdoc에도 남도록 하십시오.
+`utils.rs`의 `create_causal_mask`가 실제 사례입니다. "사용하지 않음" 부분은 목록만큼 중요합니다. 몇 번의 릴리스 전에 다른 방식으로 옮겨 간 계열을 기여자가 여전히 공유 helper가 처리해 준다고 가정하지 않도록 막아 주기 때문입니다. 모든 목록은 기억에 의존하지 말고 현재 커밋에서 grep을 실행하여 도출하며, 공개 항목에는 `//`가 아니라 `///` 문서 주석을 사용하여 주석이 rustdoc에도 남도록 하십시오. 아래 적용(Enforcement)에서 설명하는 검사가 그 grep을 다시 실행하므로, 한 줄 명령은 제시된 형태를 유지하십시오.
 
 **추적해야 할 주요 공유 컴포넌트:**
 - `src/lib/mlxcel-core/src/layers.rs` - KVCache, Attention, Normalization
 - `src/lib/mlxcel-core/src/batched_decode.rs` - 공유 네이티브 배치 split attention
 - `src/lib/mlxcel-core/src/utils.rs` - create_causal_mask, softcap, repeat_kv
 - `src/models/*.rs`의 모델별 attention 변형
+
+**적용(Enforcement):**
+
+`make verify-used-by`(`make verify`와 `make verify-rocm`의 일부이며 `used-by annotations` CI 잡)는 `src/lib/mlxcel-core/src/utils.rs`와 `src/lib/mlxcel-core/src/layers.rs`의 모든 최상위 `pub fn`에 대해 [`scripts/ci/check_used_by.py`](../scripts/ci/check_used_by.py)를 실행합니다. 함수는 목록으로 관리되지 않고 그 두 파일에서 직접 읽으므로, 새 helper는 추가되는 즉시 검사 대상이 됩니다. 메서드, `pub(crate)` 함수, 위에 나열된 다른 파일은 아직 검사하지 않습니다. 외부 호출자 파일이 5개 이하인 주석 없는 함수도 규칙 1을 통과합니다. 주석이 생기면 규칙 3이 모든 호출자를 다룹니다.
+
+검사는 산문이 아니라 호출 지점을 기준으로 동작합니다. 테스트 코드 밖에서 함수를 이름이나 별칭으로 import하거나, 파일 자체의 `use` 선언을 통해 그 함수로 해석되는 경로로 이름을 부르거나(`use mlxcel_core::utils;` 이후의 `utils::softcap(..)`), 해당 모듈의 glob import 아래에서 맨 이름을 사용하면 그 파일은 호출자입니다. 함수를 값으로 전달하는 것도 호출로 칩니다. 식별자가 들어 있기만 한 파일은 호출자가 아닙니다. 74개 파일에 `softcap` 문자열이 있지만 `utils.rs::softcap`을 호출하는 파일은 정확히 하나뿐입니다. 나머지는 `softcap: f32` 매개변수가 있거나, 무관한 `softcap_logits`를 정의하거나, `src/lib/mlxcel-xla/src/emitter/model.rs`처럼 자체 private `fn softcap`을 가지고 있습니다. 같은 이유로 `mlxcel_core::silu(..)`는 `utils.rs::silu`의 호출이 아닙니다. 크레이트 루트가 같은 이름의 원시 FFI 함수를 re-export하기 때문입니다. 테스트 코드는 세지 않으며, 파일 이름이 그렇다고 말해서가 아니라 `#[cfg(test)] mod`가 선언한 파일이 테스트 코드입니다.
+
+다섯 가지 규칙이 적용됩니다:
+
+1. **부재.** 자신의 모듈 밖에 호출자 파일이 5개를 넘는 함수는 `Used by:` 주석이 필요합니다. 유예된 예외는 없습니다.
+2. **형식.** 주석은 함수의 doc 블록에서 `Used by:`로 시작하는 줄이며 `///` 문서 주석 안에 있고 해당 doc 블록의 끝까지 이어집니다. 공개 항목의 `//` 주석은 실패합니다.
+3. **주석이 달린 함수의 모든 호출자가 설명되어야 합니다.** 호출자가 하나뿐인 helper도 포함됩니다. 각 호출자는 주석이 이름으로 지명하거나 재생성 명령으로 나열해야 합니다:
+   - *지명*은 경로(`recurrent_gemma.rs`, 또는 디렉터리 아래 전체를 뜻하는 `src/vision/dense`) 또는 패밀리 이름을 뜻합니다. 패밀리 이름은 대소문자와 `_`, `-`, `.`를 무시하고 숫자 앞의 공백을 붙였을 때 파일 stem 또는 밑줄 중 하나까지의 stem과 같으면 그 파일과 일치합니다. `Qwen 3.5`는 `qwen3_5.rs`를, `MiMoV2`는 `mimo_v2_flash.rs`를, `DeepSeek`은 모든 `deepseek_*.rs`를 지명하며, `Gemma`는 `gemma3.rs`를 지명하지 않습니다. 파일이 위치한 디렉터리 이름도 같은 방식으로 동작합니다(`inkling_layer/attention.rs`에 대한 `Inkling`). 소문자 사전 단어는 이름이 될 수 없습니다.
+   - *나열*은 주석이 위 절의 한 줄 명령을 정확히 이 형태로 끝에 두고 검사가 이를 다시 실행하는 것을 뜻합니다: `grep -rln '\bNAME(' DIR --include='*.rs'`, 뒤에 선택적으로 `| grep -v 'PATTERN'` 단계가 올 수 있습니다. `DIR`은 `src` 또는 그 아래 디렉터리이며, 패턴은 함수 이름을 포함해야 합니다.
+4. **기록된 개수는 참이어야 합니다.** `grep -rln` 명령이 있는 주석이 집합의 크기를 `N files` 또는 `N non-test files`로 명시하면, N은 해당 커밋에서 그 명령이 나열하는 파일 수여야 합니다. 개수는 선택 사항입니다. 호출자가 늘 때마다 갱신하고 싶지 않다면 생략하십시오.
+5. **"Not used by"는 참이어야 합니다.** `Not used by`로 시작하는 문단은 그 함수를 호출하는 파일을 지명해서는 안 됩니다.
+
+따라서 목록은 완전하기만 하면 얼마든지 길어도 되며, 나열을 멈추는 주석은 명령을 달아야 합니다. 어느 쪽이든 공유 helper에 대한 새 호출은 주석이 이를 기록할 때까지 CI를 실패시키며, 이는 위 "업데이트 시점"의 첫 항목입니다. 검사가 실패하면 `python3 scripts/ci/check_used_by.py --report`를 실행하십시오. 모든 함수와 그 호출자 파일을 출력하고 각각이 어떻게 설명되는지 알려 줍니다.
+
+이슈 #1110의 배경이 된 주석을 잡아냈을 것이 규칙 3입니다. PR #1121 이전의 트리에 대해 실행하면, 검사는 `create_causal_mask`의 호출자 파일 48개 중 41개가 설명되지 않았다고 보고합니다. 부재만 검사하면 주석이 있었기 때문에 그 파일을 통과시킵니다. 검사가 도입될 때 같은 이유로 `main`의 주석 일곱 개가 실패했고 그 변경에서 수정되었습니다. `array_to_vec_f32`는 32개 호출자 중 어느 것도 지명하지 않았고, `layers.rs::attention`은 Llama3, Qwen3, Gemma2, Gemma3를 지명했지만 그중 어느 것도 직접 호출하지 않습니다.
+
+녹색 검사를 실제보다 더 많은 것으로 읽지 않도록, 이 검사가 잡지 못하는 것은 다음과 같습니다:
+
+- 더 이상 함수를 호출하지 않는 패밀리를 여전히 지명하는 목록은, 그 이름이 `Not used by` 문단에 있지 않는 한 통과합니다. 산문만으로는 어떤 이름이 주장인지 알 수 없습니다. `softplus` 주석은 여덟 패밀리가 대신 원시 FFI 함수를 호출한다고 말하기 위해 그 이름들을 지명합니다. 기계적으로는 추가만 잡히므로 제거는 여전히 리뷰에 의존합니다.
+- 범위가 지정된 함수를 `pub use`로 re-export하는 것(제한된 가시성 포함)은 re-export 지점에서 실패하며, 그 모듈(`pub use mlxcel_core::utils;` 또는 그 glob)이나 모듈의 상위(`pub use mlxcel_core::*;`)를 re-export하는 것도 마찬가지입니다. 검사기가 경로를 해석할 수 있도록 호출자에서 함수를 import하십시오.
+- glob import 아래에서 `for`, `match`, 클로저 또는 튜플 패턴으로 범위 지정 함수를 가리는 지역 변수가 이후 값으로 사용되면 그 함수의 사용으로 칩니다. 이는 실패 쪽으로 닫힙니다. 바인딩 이름을 바꾸십시오.
+
+같은 타깃과 CI 잡이 실행하는 [`scripts/ci/check_used_by_test.sh`](../scripts/ci/check_used_by_test.sh)는 작은 합성 워크스페이스를 만들어 각 사례에 대한 검사기의 판정을 단언합니다. 임계값을 넘는 주석 부재, PR #1121 이전의 목록 그대로, 올바르다가 호출자를 잃는 목록, 어긋난 개수, 반박된 "not used by", 그리고 `softcap`과 비슷한 사례들입니다. 스크립트의 모듈 docstring에는 이슈 #1141이 나열한 대안 대신 이 설계를 택한 이유가 기록되어 있습니다. 이 절을 믿기보다 스크립트를 읽으십시오.
 
 ## 브리지 helper는 입력 dtype을 반환합니다
 

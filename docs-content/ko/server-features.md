@@ -183,6 +183,16 @@ Mirostat, 동적 temperature, adaptive-p, logit bias, 확률 보고를 포함하
 llama-server에서 흔히 사용되는 샘플링 단계를 제공합니다.
 시작 시 기본값은 지원되는 요청 스키마에서 재정의할 수 있습니다.
 
+`/v1/completions`, `/v1/chat/completions`, `/v1/responses`, 네이티브 `/completion`은
+불리언 `ignore_eos` 필드를 받습니다. `true`이면 모델의 모든 생성 종료 토큰(및 요청의 stop 토큰 id)을
+`-inf` logit bias로 억제하므로, 생성은 토큰 예산 또는 stop 문자열까지 계속됩니다.
+필드를 생략하면 `--ignore-eos`를 상속하며, `false`를 보내면 해당 요청에 한해 일반 EOS 처리로 복원됩니다.
+`max_tokens`가 없으면 서버 기본 예산이 적용되므로(`--n-predict`, 없으면 모델의 generation config,
+그것도 없으면 슬롯별 컨텍스트 윈도우), 요청이 고정된 길이를 생성해야 한다면 `max_tokens`를 설정하십시오.
+OpenXLA 백엔드에는 토큰 bias 경로가 없어 이러한 요청을 오류로 실패시키며,
+분리형(disaggregated) 라우터는 prefill/decode 핸드오프가 이를 전달할 수 없으므로
+명시적인 `ignore_eos: true`에 400을 반환합니다.
+
 mlxcel은 또한 `/v1/chat/completions`, `/v1/completions`, `/v1/responses`, 네이티브 `/completion`에서
 불리언 `p_less` 요청 필드(기본값 `false`)를 받습니다.
 이 필드는 하이퍼파라미터가 필요 없는 p-less 절단을 활성화합니다.
@@ -220,14 +230,14 @@ CLI에서는 `mlxcel generate --p-less`와 `mlxcel chat --p-less`가 이에 해�
 이름을 지정한 형식은 항상 해당 함수를 만들며, `finish_reason: "tool_calls"`가 반환됩니다.
 래퍼는 로드된 채팅 템플릿에서 읽습니다: Hermes / Qwen(`<tool_call>`),
 Mistral Nemo(`[TOOL_CALLS]`), Llama 3(`<|python_tag|>` 또는 `"parameters":`).
-JSON 와이어 형식이 없는 포맷(ATEM, Gemma 4, Qwen3-Coder 및 GLM 같은 XML 방언, Kimi K2, pythonic)은
+JSON 와이어 형식이 없는 포맷(ATEM, Gemma 4, Qwen3-Coder 및 GLM 같은 XML 방언, DeepSeek-V4 DSML, Kimi K2, pythonic)은
 지시문과 좁혀진 도구 목록만 받으며, 강제된 선택이 호출 없이 끝나면 포맷 이름과 함께 `warn` 수준으로 기록됩니다.
 
 Llama 3.x `<|python_tag|>` 호출은 호출이 JSON 객체이든 `<|eom_id|>`로 닫히든, 비스트리밍 응답과 마찬가지로 스트리밍 `content`에서 보류됩니다. JSON tool call을 담지 않은 `<|python_tag|>` 블록은 두 모드 모두에서 `content`에서 제거되며, 태그 앞의 텍스트는 유지됩니다.
 
 Tool call id: 모델이 호출과 함께 id를 내보내면(예: Mistral `[TOOL_CALLS]` 항목의 `id` 필드) 응답은 이를 `tool_calls[].id`로 반환합니다. 모델이 id를 주지 않으면 서버가 `call_` id를 만듭니다.
 
-**스트리밍되는 tool call 인자.** `stream: true`일 때 `/v1/chat/completions`는 Hermes / Qwen JSON(`<tool_call>{...}</tool_call>`), Mistral(`[TOOL_CALLS]name[ARGS]{...}` 및 `[TOOL_CALLS] [{...}]` 목록), Llama 3 JSON(단독 또는 `<|python_tag|>` 뒤), Qwen3-Coder XML(`<function=...><parameter=...>`)에 대해 호출의 `arguments`를 끝에 한 번에 보내는 대신 생성되는 대로 보냅니다. 호출의 첫 청크는 이름이 완성되면 `index`, `id`, `function.name`을 싣고(단독 Llama 3 JSON은 `parameters` / `arguments` 멤버를, Qwen3-Coder는 이름 뒤의 첫 본문 문자를 기다림), 이후 청크는 `function.arguments` 조각을 실습니다. 호출의 조각들을 이어 붙이면 정확히 최종 `arguments` 문자열이 됩니다. JSON 형식에서 그 문자열은 모델 자신의 객체 텍스트이며(비스트리밍 응답도 같은 텍스트를 반환), 문자열로 인코딩된 `arguments` 값은 디코딩된 한 조각으로 도착합니다. Qwen3-Coder에서는 생성 순서의 키를 가진 압축 JSON이며, 도구 스키마가 `string`으로 지정한 파라미터는 이스케이프된 조각으로 스트리밍되고 그 밖의 값은 `</parameter>`가 도착한 뒤 한 번에 전송됩니다. 다른 형식은 스트림 끝의 단일 청크를 유지합니다.
+**스트리밍되는 tool call 인자.** `stream: true`일 때 `/v1/chat/completions`는 Hermes / Qwen JSON(`<tool_call>{...}</tool_call>`), Mistral(`[TOOL_CALLS]name[ARGS]{...}` 및 `[TOOL_CALLS] [{...}]` 목록), Llama 3 JSON(단독 또는 `<|python_tag|>` 뒤), Qwen3-Coder XML(`<function=...><parameter=...>`), DeepSeek-V4 DSML(`<｜DSML｜tool_calls><｜DSML｜invoke name="...">`)에 대해 호출의 `arguments`를 끝에 한 번에 보내는 대신 생성되는 대로 보냅니다. 호출의 첫 청크는 이름이 완성되면 `index`, `id`, `function.name`을 싣고(단독 Llama 3 JSON은 `parameters` / `arguments` 멤버를, Qwen3-Coder는 이름 뒤의 첫 본문 문자를 기다림), 이후 청크는 `function.arguments` 조각을 실습니다. 올바르게 구성된 호출의 경우, 호출의 조각들을 이어 붙이면 정확히 최종 `arguments` 문자열이 됩니다. JSON 형식에서 그 문자열은 모델 자신의 객체 텍스트이며(비스트리밍 응답도 같은 텍스트를 반환), 문자열로 인코딩된 `arguments` 값은 디코딩된 한 조각으로 도착합니다. Qwen3-Coder에서는 생성 순서의 키를 가진 압축 JSON이며, 도구 스키마가 `string`으로 지정한 파라미터는 이스케이프된 조각으로 스트리밍되고 그 밖의 값은 `</parameter>`가 도착한 뒤 한 번에 전송됩니다. DeepSeek-V4 DSML도 같은 압축 객체를 스트리밍합니다. `string="true"` 값은 텍스트 그대로의 이스케이프된 조각으로, 그 밖의 값은 `</｜DSML｜parameter>`가 도착한 뒤 한 번에 전송됩니다. 이후의 중복 DSML 파라미터가 invoke를 무효화하면 Chat은 이미 보낸 조각을 철회할 수 없습니다. 같은 이름의 유효한 형제 호출은 폐기된 호출에 덧붙이지 않고 별도로 내보냅니다. 다른 형식은 스트림 끝의 단일 청크를 유지합니다.
 
 생성 종료 시점의 파싱이 여전히 신뢰할 수 있는 기준입니다. 호출은 이름이 선언된 도구 필터를 통과한 뒤에만 스트리밍되며, 이름이 지정된 `tool_choice`는 다른 호출을 스트림에서 완전히 제외합니다(이전처럼 `index` 슬롯은 유지). thinking 블록 안의 텍스트는 스트리밍되지 않습니다. 첫 청크의 id는 스트림 나머지 동안 그 호출의 id입니다. 모델이 제공한 Mistral 목록 `id`는 `name`보다 앞에 있을 때만 사용되며(비스트리밍 파싱과 같이 검증되고 중복이 제거됨), 그렇지 않으면 서버가 첫 청크에서 id를 만들고 이후 모델의 id는 무시됩니다. 최종 파싱이 스트리밍된 내용과 다르면(호출 수, 이름, 인자가 다름) 서버는 요청 id와 함께 `warn`을 기록하고 그 호출에 대한 추가 조각을 보내지 않으며, 파싱된 호출을 한 번에 내보냅니다. 스트리밍된 호출이 이미 자신의 슬롯을 사용했다면 새 `index`로 내보냅니다. `finish_reason`은 여전히 파싱된 호출을 따릅니다.
 
@@ -306,7 +316,7 @@ TLS는 `--ssl-cert-file`과 `--ssl-key-file`을 모두 지정하면 활성화됩
 `.sock`으로 끝나는 `--host`는 Unix 도메인 소켓 리스너를 시작하며,
 `--api-prefix`는 모든 라우트를 하나의 경로 아래에 중첩시킵니다.
 
-서버는 중지될 때 소켓 파일을 삭제하지 않으므로, 동일한 경로에서 다시 시작하면 더 이상 아무도 리슨하지 않는 소켓을 대체합니다. 다른 서버가 여전히 리슨 중인 소켓, 프로브할 수 없는 소켓(연결 권한 없음 또는 다른 유형의 소켓), 또는 해당 경로의 소켓이 아닌 항목(일반 파일, 심볼릭 링크)은 대체하지 않습니다. 이 경우 시작이 실패하고 해당 항목은 그대로 유지됩니다. macOS에서 accept 큐가 완전히 가득 찬 리스너는 아무도 리슨하지 않는 소켓처럼 응답하므로 사용 중으로 인식되지 않습니다.
+정상 종료(graceful shutdown) 시 서버는 자신의 소켓 파일을 삭제합니다(해당 경로가 여전히 소켓인 경우에 한함). 강제 종료된 서버(SIGKILL, 크래시)는 이를 남겨 두므로, 동일한 경로에서 다시 시작하면 더 이상 아무도 리슨하지 않는 소켓을 대체합니다. 다른 서버가 여전히 리슨 중인 소켓, 프로브할 수 없는 소켓(연결 권한 없음 또는 다른 유형의 소켓), 또는 해당 경로의 소켓이 아닌 항목(일반 파일, 심볼릭 링크)은 대체하지 않습니다. 이 경우 시작이 실패하고 해당 항목은 그대로 유지됩니다. macOS에서 accept 큐가 완전히 가득 찬 리스너는 아무도 리슨하지 않는 소켓처럼 응답하므로 사용 중으로 인식되지 않습니다.
 
 공개 경로 집합은 클라이언트가 보낸 요청 경로와 접두사를 포함해 문자 그대로 비교됩니다. 따라서 `--api-prefix /llama`와 키가 활성화된 경우 `/llama/health`와 `/llama/v1/health`는 공개 경로가 아니며 bearer 키가 필요하고, 이는 llama-server b10621과 일치합니다. 접두사 없는 `/health`는 여전히 공개로 취급되지만 마운트되어 있지 않아 404로 응답합니다. 키를 보낼 수 없는 health probe(예: 로드 밸런서)는 키가 활성화된 접두사 서버를 가리키면 안 됩니다. 두 설정이 함께 있으면 시작 시 경고를 로그로 남깁니다.
 
@@ -315,15 +325,56 @@ TLS는 `--ssl-cert-file`과 `--ssl-key-file`을 모두 지정하면 활성화됩
 `AIP_HTTP_PORT`, `AIP_HEALTH_ROUTE`, `AIP_PREDICT_ROUTE` 변수도 따릅니다.
 전체 환경 변수 목록은 [`environment-variables.md`](environment-variables.md)를 참조하십시오.
 
+## 정상 종료(Graceful shutdown)
+
+`mlxcel-server`와 `mlxcel serve`는 SIGTERM(`docker stop`, Kubernetes 파드 삭제, systemd)과
+SIGINT(Ctrl-C)에 대해 동일한 시간 제한 drain을 통해 종료합니다.
+서버가 PID 1로 실행되는 컨테이너에서 특히 중요한데, 그렇지 않으면 커널이
+supervisor의 SIGKILL까지 두 시그널을 모두 무시하기 때문입니다.
+
+첫 번째 시그널에서 서버는 `shutdown signal received: SIGTERM`(또는 `SIGINT`)을 로그로 남기고 다음을 수행합니다.
+
+1. 리스너를 닫아, 새 연결은 응답받지 않고 거부됩니다.
+2. 유휴 keep-alive 연결은 즉시 닫고, 진행 중인 모든 요청은 스트리밍 응답을 포함해 끝까지 마치도록 합니다.
+   클라이언트는 마지막 `data: [DONE]` 이벤트를 그대로 받습니다. 진행 중인 TLS 핸드셰이크는 진행 중인 요청으로 간주됩니다.
+3. `--shutdown-timeout`초(`MLXCEL_SHUTDOWN_TIMEOUT`, 기본값 `30`) 후에도 열려 있는 연결을 중단하고
+   `shutdown: drain timeout after N s, aborting M connection(s)`를 로그로 남깁니다. `0`이면 즉시 중단합니다.
+4. `.sock`으로 끝나는 `--host`인 경우 Unix 소켓 파일을 삭제합니다.
+5. 모델 워커를 join하고 종료합니다.
+
+| 결과 | 종료 코드 |
+| --- | --- |
+| 모든 연결이 drain됨 | `0` |
+| drain이 `--shutdown-timeout`에 도달해 연결을 중단함 | `0` |
+| drain 중 두 번째 SIGTERM 또는 SIGINT (`second shutdown signal; exiting without drain`) | `1` |
+
+모델이 아직 로드 중일 때 도착한 시그널은 유실되지 않습니다. 서버는 로드가 끝나도 서비스를 시작하지 않고
+동일한 워커 join을 통해 종료합니다. supervisor의 유예 시간은 `--shutdown-timeout`과 워커 join 시간의 합보다
+크게 설정하여(Kubernetes `terminationGracePeriodSeconds`, `docker stop -t`),
+SIGKILL 전에 drain이 끝나도록 하십시오. `/v1/realtime`의 WebSocket은 업그레이드되면
+HTTP 연결을 벗어나므로 프로세스가 종료될 때 끊어집니다.
+
+라우터 모드(`--models-dir`, `--models-preset`)에서는 동일한 drain이 HTTP 측을 제한하며,
+이후 라우터는 고정된 150초 수명 주기 제한 안에서 자식 모델을 언로드합니다.
+원격 파이프라인 스테이지도 두 시그널 모두에 종료합니다.
+
 ## 의도적인 비목표
 
 mlxcel은 llama-server의 내장 Web UI를 제공하지 않으며,
-도구, MCP 서버, 에이전트 루프, UI CORS 프록시를 실행하지 않습니다.
+llama-server의 내장 도구, `/tools` 엔드포인트, 에이전트 모드, UI CORS 프록시를 실행하지 않습니다.
 자체 번들 WebUI는 `--webui`로 시작하는 별도의 옵트인 기능이며,
 [`webui/README.md`](webui/README.md)를 참조하십시오.
 이러한 호환성 플래그를 활성화하면, 해당 기능이 활성 상태인 것처럼 조용히 가장하는 대신 시작 시 실패합니다.
 `/tools`와 `/cors-proxy`는 클라이언트가 기대하는 비활성 기능 응답 형태를 유지합니다.
 실행은 클라이언트가 담당하므로, 클라이언트가 선언한 도구와 파싱된 `tool_calls`는 계속 지원됩니다.
+
+MCP 서버는 유일한 예외이며, 명시적인 옵트인으로만 허용됩니다.
+`--mcp-tools`를 `--mcp-servers-config` 또는 `--mcp-servers-json`과 함께 사용하면
+`/v1/responses`의 내장 `mcp` 도구를 위한 서버 측 MCP 도구 루프가 실행됩니다.
+기본값은 꺼짐이며, API 키 없이 loopback이 아닌 리스너에서는 거부되고,
+라우터 모드와 분산 실행(tensor-parallel, pipeline-stage, `--node-role`)에서는 사용할 수 없습니다.
+`--mcp-tools` 없이는 서버가 설정하는 두 플래그가 여전히 시작 실패를 일으킵니다.
+[`responses-api.md`](responses-api.md#mcp-tools-server-side-tool-loop)를 참조하십시오.
 
 여기에서 반복하지 않은 의도적인 차이점을 포함하여 모든 b10621 옵션과 네이티브 필드에 대해서는
 [`llama-server-compat.md`](llama-server-compat.md)를 참조하십시오.

@@ -38,9 +38,12 @@ src/
   paged cache 레이아웃, detach/adopt 헬퍼, 캐시 테스트. `cache/attend.rs`에는
   `KVCache::attend`와 `cache::attend_batched`가 있으며, 이는 캐시 뒤의 저장소에 따라
   dense 또는 paged 커널을 선택하는 단일 attention 진입점입니다
-  ([ADR 0008](adr/0008-kv-attention-dispatch-in-the-cache.md)). 또한 모델이 직접 소유하는 패밀리(Gemma 3, Llama 4)가
+  ([ADR 0008](adr/0008-kv-attention-dispatch-in-the-cache.md)). 또한 모델이 직접 소유하는 패밀리(Llama 4)와 스케줄러가 소유하는 패밀리(Gemma 3)가
   attention을 수행할 때 거치는 `KvAttention` 트레이트, `RotatingKVCache::attend`, `ChunkedKVCache::attend`,
   `cache::attend_batched_rows`도 여기에 있습니다 ([ADR 0009](adr/0009-engine-step-api.md)).
+- `src/lib/mlxcel-core/src/cache/layer_state.rs`: `LayerStateKind`, `LayerState`, `RecurrentState`.
+  스케줄러가 소유하는 패밀리를 위해 풀(pool)이 소유하고 `LanguageModel::forward_layer_state`에 넘겨주는
+  레이어별 시퀀스 상태입니다 ([ADR 0010](adr/0010-scheduler-owned-sequence-state.md)).
 - `src/lib/mlxcel-core/src/ops.rs`, `src/lib/mlxcel-core/src/dtype.rs`, `src/lib/mlxcel-core/src/streams.rs` — 일반적인 MLX
   연산과 런타임 개념에 대한 래퍼.
 - `src/lib/mlxcel-core/src/sampling.rs` — CLI/서버 경로가 공유하는 페널티와 토큰 샘플링.
@@ -92,7 +95,7 @@ mlxcelverse에는 서로 다른 규칙으로 유지 관리되는 두 종류의 �
 
 | 종류 | 위치 | MLX pin 업데이트 시 변경되는 것 |
 |------|-------|---------------------------------|
-| 백엔드별 소스 오버레이: MLX가 컴파일되기 전에 MLX 소스를 대체하거나 추가하는 전체 파일 | `src/lib/mlxcelverse/overlays/metal/`(항상 복사됨), `overlays/cpu/`(항상 복사되고 모든 빌드에서 컴파일됨: f32로 누적하는 CPU 양자화 matmul, #2248), `overlays/cuda/`(CUDA 백엔드 파일과 MLX 코어 파일, CUDA 빌드에서만 복사됨), `overlays/rocm/`(ROCm 백엔드와 이것이 훅을 거는 MLX 코어 파일, ROCm 빌드에서만 복사됨) | 각 오버레이는 새 업스트림 파일과 3-way 병합되고 줄 단위로 비교됩니다. `CONTRIBUTING.md`의 "Bumping the MLX upstream pin"과 `overlays/rocm/README.md`를 참조하십시오 |
+| 백엔드별 소스 오버레이: MLX가 컴파일되기 전에 MLX 소스를 대체하거나 추가하는 전체 파일 | `src/lib/mlxcelverse/overlays/metal/`(항상 복사됨), `overlays/cuda/`(CUDA 백엔드 파일과 MLX 코어 파일, CUDA 빌드에서만 복사됨), `overlays/rocm/`(ROCm 백엔드와 이것이 훅을 거는 MLX 코어 파일, ROCm 빌드에서만 복사됨) | 각 오버레이는 새 업스트림 파일과 3-way 병합되고 줄 단위로 비교됩니다. `CONTRIBUTING.md`의 "Bumping the MLX upstream pin"과 `overlays/rocm/README.md`를 참조하십시오 |
 | mlxcel 자체 커널: MLX의 공개 커스텀 커널 API(`fast::metal_kernel`, `fast::cuda_kernel`, ROCm에서는 `fast::hip_kernel`) 위에 구축된 fusion 및 확장 함수 | `src/lib/mlxcelverse/kernels/` 및 `src/lib/mlxcel-core/cpp/mlx_cxx_kernels.cpp`의 커널 본문 | 공개 API 호환성만 해당하며, fused launcher는 그래프 레퍼런스와 대조하여 다시 검증됩니다 |
 
 오버레이 복사는 파일 전체에 대한 `configure_file(... COPYONLY)`이므로,

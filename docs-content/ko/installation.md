@@ -41,7 +41,7 @@
 | `xla-diagnostics` | off | Gemma3n 중간 oracle 검증을 위한 테스트 전용 forwarding입니다. 고정된 reference는 프로덕션 CUDA 런타임이므로, `xla-diagnostics-cpu` 위에 `cuda`를 활성화합니다. `xla_llava_reference_check`와 `xla_vision_reference_check` 예제를 gate합니다. `xla-iree`의 일부가 아니며, 프로덕션 번들은 변경되지 않습니다. |
 | `xla-diagnostics-cpu` | off | `xla-iree`에 `mlxcel-xla/diagnostics`를 더한 것으로, CUDA 드라이버가 없는 머신에서 범위가 제한된 호스트 reference 검사를 위한 CPU 전용 짝입니다. `xla_qwen25_vl_window_check`, `xla_qwen3_vl_deepstack_check`, `xla_youtu_vl_reference_check`, `xla_gemma3n_audio_reference_check`, `xla_gemma3n_sscp_conv_oracle` 예제를 gate합니다. 검증된 `xla-diagnostics` 프로덕션 대상 gate를 의도적으로 대체하지 않습니다. |
 | `xla-diagnostics-rocm` | off | `rocm`에 `xla-diagnostics-cpu`를 더한 것으로, 프로덕션 AMD GPU 중간 oracle 검증을 위한 ROCm 기반 짝입니다. |
-| `xla-micro-oracle` | off | `xla-iree`에 `mlxcel-xla/micro-oracle`을 더한 것으로, CPU에서 실행 가능한 범위 제한 MLX/IREE 연산자 oracle harness입니다. `xla_numeric_probe` 예제를 gate합니다. CUDA 전용 프로덕션 probe는 `cuda`를 추가할 수 있으나, 공유 리포트 및 비교 계층은 이를 요구하지 않습니다. |
+| `xla-micro-oracle` | off | `xla-iree`에 `mlxcel-xla/micro-oracle`을 더한 것으로, CPU에서 실행 가능한 범위 제한 MLX/IREE 연산자 oracle harness입니다. `xla_numeric_probe` 예제를 gate합니다(정식 Rust 참조, 로컬 CPU). `cuda`를 추가하면 `xla_mlx_micro_oracle`도 gate하며, 이 예제는 각 연산자의 피연산자를 프로덕션 MLX CUDA 연산과, IREE `cuda` 대상에서 emit된 IREE 연산에 통과시켜 MLX 리비전과 overlay digest, `MLX_ENABLE_TF32`, 컴파일된 CUDA 아키텍처, IREE 컴파일러 및 런타임 식별자, 처음으로 달라지는 좌표를 담은 `production-mlx` 리포트를 출력합니다(#3212). 공유 리포트 및 비교 계층은 `cuda`를 요구하지 않습니다. |
 | `test-utils` | off | 테스트 전용 helper입니다. `distributed_integration`, `pipeline_e2e`, `paged_handoff_parity` 통합 테스트를 빌드하는 데 필요합니다(`cargo test --features test-utils`). 바이너리에는 필요하지 않습니다. |
 | `voicechat-mic` | off | Nemotron VoiceChat `/v1/realtime` 엔드포인트용 실시간 마이크 및 스피커 클라이언트입니다(issue #1376). `cpal` 오디오 device crate는 `cargo run --example voicechat_microphone --features voicechat-mic`에서만 컴파일되며, 라이브러리, 서버, CI용으로는 컴파일되지 않습니다. [Nemotron VoiceChat](nemotron-voicechat.md)을 참고하십시오. |
 
@@ -85,6 +85,41 @@ precision, packed quant)로 조정합니다. 전체 목록은
 [환경 변수](environment-variables.md#openxla--stablehlo-backend-variables)를,
 설계는 [ADR 0004](adr/0004-compute-backend-session-seam-and-stablehlo-family.md)를
 참고하십시오.
+
+컴파일된 아티팩트(텍스트 번들과 vision 및 audio tower의 IREE VMFB, ROCm 튜닝 spec,
+네이티브 GEMV code object)는 사용자별로
+`${MLXCEL_CACHE_DIR:-$HOME/.cache/mlxcel}/xla/<cache>`
+(`vmfb`, `vision`, `qwen2-vl`, `qwen3-vl`, `molmo-vision`, `molmo2-vision`,
+`youtu-vl`, `gemma3n-audio`, `qmv4`) 아래에 캐시되므로, 같은 그래프를 두 번째로
+로드할 때는 컴파일을 건너뜁니다. 이전 릴리스는 이를 공유 임시 디렉터리
+(`/tmp/mlxcel-xla-*`) 아래에 두었는데, 그곳에서는 다른 로컬 사용자가 VMFB를 심어 둘
+수 있었고 VMFB는 CPU 대상에서 네이티브 코드입니다(#3248). 캐시된 아티팩트는 캐시
+루트, `xla`, 캐시 디렉터리가 현재 사용자 소유이고 group이나 other의 쓰기 권한이 없는
+실제 디렉터리이며, 아티팩트가 같은 속성을 가진 일반 파일이고, 캐시 루트부터 `/`까지의
+모든 디렉터리가 현재 사용자 또는 root 소유이며 다른 사용자가 쓸 수 없는 실제
+디렉터리일 때만 로드됩니다. `/tmp` 같은 root 소유의 sticky 디렉터리는 통과합니다.
+루트 위의 group 쓰기 가능 디렉터리(예: `umask` `002`에서 만들어진 `~/.cache`)는
+Linux에서만, 그리고 다음이 모두 성립할 때만 통과합니다. 그 group이 프로세스의 effective
+group이고 other가 쓸 수 없어야 하며, `/etc/nsswitch.conf`가 `passwd`와 `group`(그리고
+있다면 `initgroups`)에 대해 `files`, `systemd`, `compat`만 나열해야 합니다(파일이 없거나
+읽을 수 없거나 `sss`, `ldap`, `nis`, `winbind` 같은 다른 소스가 있으면 검사에 실패합니다).
+파일은 glibc가 읽는 방식으로 읽습니다. 데이터베이스 이름 뒤의 콜론은 선택 사항이며,
+나중 줄이 앞의 줄을 덮어쓰므로 이 데이터베이스를 지정하는 모든 줄이 로컬이어야 하고,
+파싱할 수 없는 줄이 있으면 거부합니다. `/etc/passwd` 또는 `/etc/group`의 `+` 또는 `-`
+compat 줄도, 앞에 공백이 있든 없든 거부합니다. 해당 gid의 모든 `/etc/group` 항목에는
+현재 사용자 외의 구성원이 없어야 하고, 그 gid를 primary group으로 가진 다른
+`/etc/passwd` 계정이 없어야 합니다. 이 파일들은 프로세스당 한 번 읽습니다. 그렇지
+않으면 해당 디렉터리는 그 경로와 해결 방법(`chmod g-w <path>`, 또는 `MLXCEL_CACHE_DIR`을
+private 디렉터리로 지정)을 알리는 메시지와 함께 거부됩니다. mlxcel은 캐시 디렉터리를
+mode `0700`으로, 파일을 mode `0600`으로 만들고, 자신이 관리하는 디렉터리(그리고
+`MLXCEL_CACHE_DIR`이 설정되지 않은 경우 캐시 루트)에서 group 쓰기 권한을 제거하며,
+루트 위의 어떤 것도 변경하지 않습니다. 검사가 실패하면 stderr에
+`[mlxcel-xla] refusing the compiled-artifact cache at <path>: <reason>` 한 줄이
+출력되고, 그래프는 대신 임시 디렉터리 아래의 새 비공개 `mlxcel-xla-XXXXXX` 디렉터리로
+컴파일됩니다. 따라서 로드는 동작하지만 컴파일 비용을 치르게 됩니다(그 디렉터리는 종료 시
+삭제되지 않습니다). 캐시를 지우려면 `${MLXCEL_CACHE_DIR:-$HOME/.cache/mlxcel}/xla`를
+삭제하십시오. 이전의 `/tmp/mlxcel-xla-*` 디렉터리는 더 이상 읽지 않으며 삭제해도
+됩니다.
 
 ## Apple Silicon 기반 macOS
 
@@ -254,7 +289,7 @@ PTX에서 `cvt.rn.satfinite.e2m1x2`를 찾지 마십시오. 주입은 cubin을 �
 없이 지정되며, 하드웨어 변환기는 CMake가 하나의 translation unit에 추가합니다. 각
 대상에 대해 `mlxcel` CLI와 `mlxcel-server`는 별도의 아카이브(`mlxcel-...`과
 `mlxcel-server-...`, 각각 약 347 MB)로 배포되므로 사용자는 필요한 것만 다운로드하면
-됩니다. 배포되는 모든 릴리스에는 공급망 투명성과 취약점 스캔을 위해
+됩니다. 세 번째 Linux 대상인 x86_64 ROCm은 [배포용 빌드의 GPU 대상](#배포용-빌드의-gpu-대상)에 나열된 일곱 개의 RDNA 대상용으로 self-hosted gfx1151 runner에서 빌드됩니다(`mlxcel-linux-x86_64-rocm`과 `mlxcel-server-linux-x86_64-rocm`). 이 아카이브에는 `bin/`과, 빌드에 사용한 HIP 버전 및 ROCm 라이브러리를 밝힌 `BUILD_INFO.txt`만 들어 있습니다. 배포 호스트에는 `/opt/rocm`의 ROCm 10 설치(바이너리는 RPATH를 통해 이를 찾고, hiprtc JIT는 그 헤더를 기준으로 컴파일합니다), 시스템 OpenBLAS(`libopenblas.so.0`, Debian 및 Ubuntu 패키지 `libopenblas0`), OpenSSL 3이 필요합니다. 릴리스 job에서는 `gfx1151`만 실행됩니다. 배포되는 모든 릴리스에는 공급망 투명성과 취약점 스캔을 위해
 `sbom-<version>.cyclonedx.json.gz`라는 이름의 CycloneDX SBOM도 함께 제공됩니다. 그 외의
 GPU/OS 조합은 로컬 검증이 필요한 소스 빌드로 취급하십시오.
 
@@ -299,9 +334,26 @@ CUDA 헤더도 필요로 합니다.
   지정하십시오. 소스 빌드는 자동으로 빌드 트리로 fallback됩니다. 이 헤더가 없으면
   양자화 모델을 처음 실행할 때 `cannot open source file "cute/numeric/numeric_types.hpp"`로
   실패합니다.
-- **CUDA toolkit 헤더**(`cuda_runtime.h` 등)는 호스트에서 가져옵니다. CUDA toolkit을
+- **CUDA toolkit 헤더**는 호스트에서 가져옵니다. CUDA toolkit을
   설치하고 `/usr/local/cuda`에 없다면 `CUDA_HOME`(또는 `CUDA_PATH`)을 설정하십시오.
   이것이 없으면 첫 번째 NVRTC 컴파일이 `cannot open source file` 오류로 실패합니다.
+  JIT는 이 중 일부만 읽습니다. GB10에서 CUDA 13.0으로 캐시를 비우고 실행하면
+  `cuda_fp16.h`, `cuda_bf16.h`, `cuda_fp8.h`, `cuda_fp6.h`, `cuda_fp4.h`(그리고 마지막
+  셋의 `.hpp` 파일), `cuComplex.h`, `cuda_runtime_api.h`, `vector_types.h`를 열며,
+  toolkit의 다른 것은 열지 않습니다. 이들은 모두 CUDA EULA의 Attachment A("CUDA
+  Floating Point Type Headers"와 "CUDA Headers for Runtime Compilation")에 있으므로,
+  slim 컨테이너 이미지처럼 toolkit이 없는 호스트는
+  [`scripts/ci/nvrtc_header_allowlist.txt`](../scripts/ci/nvrtc_header_allowlist.txt)의
+  헤더만 `$CUDA_HOME/include` 디렉터리에 두면 될 것입니다. 이는 컴파일 검사를
+  거쳤으며(아래 참고), [CUDA 컨테이너 이미지](#cuda-컨테이너-이미지)는 바로 그
+  헤더만 포함합니다. 그 안에서 캐시를 비우고 실행한 Qwen3는 같은 11개를 열었고
+  toolkit의 다른 것은 열지 않았습니다([기록](benchmark_results/docker-cuda-smoke-gb10-2026-11-29.md)).
+  커널은 더 이상 `cuda_runtime.h`, `cooperative_groups.h`, `math_constants.h`,
+  `mma.h`를 필요로 하지 않으며, 이들은 그 목록에 없습니다.
+  `scripts/ci/check_nvrtc_headers.py`는 모든 JIT 커널 소스를 목록의 헤더만으로
+  컴파일하며 릴리스 워크플로에서 실행됩니다. 기록은
+  [`nvrtc-headers-gb10-2026-11-29.md`](benchmark_results/nvrtc-headers-gb10-2026-11-29.md)입니다.
+  이 검사는 Linux aarch64의 NVRTC 13.0에서만 실행되었습니다.
 - **CUDA 공유 라이브러리**도 호스트 toolkit에서 가져옵니다. 바이너리는 `cudart`,
   `cublas`, `cublasLt`, `cufft`, `cusolver`, `nvrtc`, cuDNN을 동적으로 링크합니다.
   cuSOLVER는 MLX pin이 `81ba1c6a`로 옮겨 가면서 이 목록에 추가되었으며(MLX의 CUDA
@@ -314,6 +366,10 @@ CUDA 헤더도 필요로 합니다.
 
 캐시 디렉터리는 디렉터리 자체에서 `/`까지 경로의 모든 구성 요소가 본인 또는 root 소유이고 group이나 other가 쓸 수 없는 경우에만 사용됩니다(`/tmp`처럼 root 소유의 sticky 디렉터리는 괜찮습니다). 쓰기 권한이 있는 누구든 프로세스가 로드하는 컴파일된 코드를 심어 둘 수 있기 때문입니다(lablup/mlxcel#2539). 그렇지 않으면 mlxcel은 `mlxcel: CUDA kernel disk cache disabled: <directory> <reason>` 한 줄을 출력하고(reason은 `is not owned by the current user`, `is group- or other-writable`, `is a symbolic link`, `is not a directory`, `cannot be resolved` 중 하나입니다), 매 실행마다 모든 커널을 컴파일합니다. 이를 해결하려면 지정된 디렉터리에서 group과 other의 쓰기 권한을 제거하거나(`chmod go-w <directory>`), `MLX_PTX_CACHE_DIR`을 private 디렉터리로 지정하십시오. Ubuntu에서 사용자 private group의 기본값인 `umask` `002`는 group 쓰기 가능 디렉터리를 만들기 때문에, `mlxcel`과 `mlxcel-server`는 기본 캐시 디렉터리를 모드 `0700`으로 만들고, 이전 릴리스가 그렇게 만든 경우 자신이 관리하는 디렉터리에서 group 쓰기 권한을 제거합니다. 대상은 `cuda-ptx`와 `cuda-ptx/<mlx-commit>`이며, `MLXCEL_CACHE_DIR`이 설정되지 않은 경우에는 `~/.cache/mlxcel` 자체도 포함됩니다. 본인이 소유한 디렉터리만 변경됩니다. other 쓰기 권한은 `umask`가 남기는 종류가 아니므로 복구되지 않으며, 명시적으로 지정된 group 쓰기 가능 `MLX_PTX_CACHE_DIR`이나 `MLXCEL_CACHE_DIR`, 또는 group 쓰기 가능 `~/.cache`와 마찬가지로 통지와 함께 계속 거부됩니다.
 
+mlxcel이 관리하지 않는 디렉터리 중 group이 쓸 수 있는 것(명시적 `MLX_PTX_CACHE_DIR` 또는 `MLXCEL_CACHE_DIR`, `~/.cache`, `fsGroup`이 있는 볼륨 루트)은 other가 쓸 수 없고, group이 프로세스 자신의 group이며, 그 group이 본인 혼자만의 것임이 입증될 때만 허용됩니다. 즉 `/etc/nsswitch.conf`에 로컬 계정만 있고, `/etc/group`에 다른 구성원이 없으며, `/etc/passwd`에 그 group을 primary group으로 가진 다른 계정이 없어야 합니다(lablup/mlxcel#3503). 그렇지 않으면 통지와 함께 거부됩니다.
+
+컨테이너에서는 볼륨 루트가 root 소유에 mode `0777`이거나 이미지에 해당 uid의 passwd 항목이 없는 경우가 많은데, 둘 다 nonroot pod 안에서는 고칠 수 없습니다. `MLXCEL_CACHE_TRUSTED_ROOT`를 볼륨 루트로 설정하십시오(`MLXCEL_CACHE_DIR`과 같아도 됩니다). 그러면 루트와 그 위쪽은 검사하지 않고, 그 아래의 모든 것은 본인이 소유하고 다른 누구도 쓸 수 없는 실제 디렉터리여야 합니다. 그 루트에 쓸 수 있는 다른 uid가 없는 곳에서만 사용하십시오. 그것이 확실하지 않다면 mlxcel을 한 단계 아래에 두어(`MLXCEL_CACHE_DIR=/cache/mlxcel`과 `MLXCEL_CACHE_TRUSTED_ROOT=/cache`), 모델 저장소를 포함해 본인의 다른 디렉터리가 캐시 디렉터리 바로 옆의 루트에 놓이지 않게 하십시오. 이 opt-in이 포기하는 것은 [environment-variables.md](environment-variables.md)의 해당 변수 항목을 참고하십시오. 위의 private group 규칙은 이미지의 계정 파일만 보므로, 다른 uid로 실행되는 컨테이너에 pod의 `fsGroup`이나 `runAsGroup`을 부여하지 마십시오.
+
 `MLX_PTX_CACHE_DIR`과 `MLXCEL_CACHE_DIR`은 이 캐시에서 절대 경로여야 합니다. 상대 경로는 현재 디렉터리를 기준으로 해석되는데, 그 디렉터리는 누구든 여러분 대신 고를 수 있기 때문입니다. 이 경우 통지는 `MLX_PTX_CACHE_DIR must be an absolute path, got "<value>"`라고 표시되며 아무것도 생성되지 않습니다. Windows에서는 `\cache`와 `C:cache`도 상대 경로로 취급됩니다. `MLX_PTX_CACHE_DIR`이 설정되어 있으면 `MLXCEL_CACHE_DIR`은 참조되지 않으며, 두 변수 중 어느 쪽이든 값이 비어 있으면 설정되지 않은 것으로 취급됩니다.
 
 Windows에서도 같은 규칙이 소유자와 ACL을 확인합니다(lablup/mlxcel#2797). `D:\mlxcel` 같은 폴더는 보통 드라이브로부터 Authenticated Users의 쓰기 권한을 상속받으므로, 드라이브 루트 아래의 모든 구성 요소는 본인, SYSTEM, Administrators 또는 TrustedInstaller(SYSTEM이나 NetworkService로 실행되는 서비스의 프로필이 있는 `C:\Windows`를 소유)를 소유자로 가져야 하며, 다른 어떤 계정에도 쓰기 권한을 부여하는 항목이 없어야 합니다. 그렇지 않으면 통지에 `is writable by <SID>`, `is not owned by the current user`, `has no access control list`(FAT 또는 exFAT 볼륨은 이를 보고하지 않습니다), `cannot be inspected`, `is a symbolic link`(mlxcel만 만드는 이름에 있는 symlink 또는 junction: `sm<cc>-nvrtc<version>`, 그리고 임시 디렉터리 fallback의 `mlx`, `<mlx-version>`, `ptx`), `is not a directory`, `cannot be created`, `cannot be resolved` 중 하나의 이유가 표시됩니다. 항목은 `icacls <directory> /remove <account>`로 제거하십시오. 상속받은 상위 디렉터리에서도 제거해야 합니다. 또는 `MLX_PTX_CACHE_DIR`을 프로필 아래의 디렉터리 같은 private 디렉터리로 지정하십시오. 드라이브 루트는 검사하지 않습니다. 기본적으로 드라이브 루트는 Authenticated Users가 모든 드라이브에 하위 디렉터리를 만들 수 있도록 허용하지만, 이것만으로는 다른 계정의 디렉터리를 삭제하거나 이름을 바꿀 수 없습니다. 상속으로 부여되는 권한은 상속을 유지하는 첫 번째 구성 요소에 나타나며, 이 구성 요소는 검사됩니다. Windows에서는 아무것도 복구되지 않습니다. ACL은 여러분이 바꿔야 하는 것이기 때문입니다. 캐시 항목(`.ptx` 또는 `.txt`)은 같은 소유자 및 쓰기 규칙을 통과하는 일반 파일이고 reparse point가 아닌 경우에만 사용되므로, 비공개로 바꾸기 전에 공유되던 디렉터리에 남은 항목은 로드되지 않습니다. 대신 커널이 다시 컴파일되고 항목이 교체됩니다.
@@ -323,6 +379,10 @@ lablup/mlxcel#2797 이후 Windows의 `mlxcel`과 `mlxcel-server`는 문서에 �
 `MLX_PTX_CACHE_DIR`의 `..`은 어떤 디렉터리도 만들어지기 전에 해석됩니다. 캐시 항목(`.ptx` 또는 `.txt`)은 본인 또는 root가 소유하고 group이나 other의 쓰기 권한이 없는 일반 파일이며 symlink가 아닌 경우에만 사용됩니다. 그렇지 않으면 커널이 다시 컴파일되고 항목이 교체됩니다. 따라서 이전 릴리스가 `umask` `002`로 기록한 항목은 한 번 다시 컴파일됩니다.
 
 캐시 루트 바로 아래에 있던 이전의 평평한 레이아웃 항목은 더 이상 읽지 않습니다. 게시용 임시 파일은 `O_EXCL`과 `O_NOFOLLOW`로 만들어지며, 1시간보다 오래된 것은 정리됩니다.
+
+### CUDA 컨테이너 이미지
+
+릴리스 워크플로는 `linux/amd64`와 `linux/arm64`용으로 [`docker/Dockerfile.cuda`](../docker/Dockerfile.cuda)에서 빌드한 `ghcr.io/lablup/mlxcel:vX.Y.Z-cuda13`(및 `-debug` 변형)과 Helm 차트 `oci://ghcr.io/lablup/charts/mlxcel`을 게시합니다. [Docker에서 mlxcel 실행](docker.md)은 태그, GPU 호스트 요구 사항, 볼륨과 커널 캐시 신뢰 규칙, health, 종료, API 키, 이미지를 직접 빌드하는 방법을 다루고, [Kubernetes에서 mlxcel 실행](kubernetes.md)은 차트를 다룹니다. 두 문서 모두 검증된 것과 검증되지 않은 것을 나열합니다.
 
 ### C++ ISA 기준선 (`MLXCEL_CXX_MARCH`)
 
@@ -408,7 +468,7 @@ python scripts\package_windows_cuda_runtime.py --cuda-path C:\path\to\cuda --out
 이 명령은 `dist\mlxcel-cuda-runtime-<version>-win-<x64|arm64>.zip`을 생성합니다:
 
 - `bin\`에는 `mlxcel`이 로드하는 DLL이 들어 있습니다: cuBLAS, cuBLASLt, cuFFT, cuSOLVER, cuSPARSE, nvJitLink, NVRTC와 그 builtins, cuDNN과 그 하위 라이브러리 아홉 개(CUDA 13.4 및 cuDNN 9.27 기준), 그리고 빌드의 OpenBLAS DLL. `bin\`이 런타임 디렉터리입니다.
-- `include\`에는 NVRTC 커널 컴파일러가 필요로 하는 헤더가 들어 있습니다. 즉 JIT 커널이 접근하는 CUDA 헤더(`cuda_fp16.h`, `cooperative_groups.h`, ...), CCCL(`include\cccl`, 빌드가 내려받은 릴리스), CUTLASS(`cute\`, `cutlass\`)입니다. 바이너리는 이 디렉터리가 런타임 디렉터리 안에 있거나 그 옆에 있을 때 이를 사용합니다.
+- `include\`에는 NVRTC 커널 컴파일러가 필요로 하는 헤더가 들어 있습니다. 즉 JIT 커널이 접근하는 CUDA 헤더(`cuda_fp16.h`, `cuda_bf16.h`, `cuComplex.h`, ...), CCCL(`include\cccl`, 빌드가 내려받은 릴리스), CUTLASS(`cute\`, `cutlass\`)입니다. 바이너리는 이 디렉터리가 런타임 디렉터리 안에 있거나 그 옆에 있을 때 이를 사용합니다.
 - `licenses\`에는 CUDA EULA, cuDNN 라이선스, CCCL 및 CUTLASS 라이선스가 들어 있습니다.
 
 DLL 목록은 CUDA 13.4.3 및 cuDNN 9.27 `windows-x86_64` DLL의 import 테이블과 내장된 DLL 이름에서 도출했으며, arm64 RTX Spark N1X에서 generate 및 server 실행이 로드한 모듈 목록과 대조했습니다. 목록의 DLL 중 누락된 것은 없었습니다. 그 실행들에서는 cuFFT, cuSOLVER, cuSPARSE가 로드되지 않았으며, cuFFT를 호출하지 않는 실행은 cuFFT가 없어도 중단되지 않습니다. cuDNN은 실행이 어텐션 경로에 도달할 때만 로드됩니다(예: Llama 3.1 8B에서 긴 프롬프트를 prefill하는 경우). 스크립트는 CCCL, CUTLASS, OpenBLAS를 빌드의 `out\build\_deps` 디렉터리에서 읽으며, 이 디렉터리는 `CARGO_TARGET_DIR`(또는 `target`) 아래에서 찾습니다. CUDA 빌드가 둘 이상이면 `--deps-dir`로 이 디렉터리를 지정합니다. 스크립트는 입력에 없는 DLL, 헤더, 라이선스 파일을 모두 명시하며 실패하므로, 이후 CUDA 또는 cuDNN 릴리스에서 이름이 바뀐 DLL은 패키징할 때 검출됩니다. `mlxcel.exe`와 `mlxcel-server.exe`를 압축을 푼 `bin\`에 복사하거나, `MLXCEL_CUDA_RUNTIME_DIR`을 그 `bin\`으로 설정하십시오. `--stage-dir <empty dir>`는 트리를 zip으로 압축하는 대신 복사하며, `--add-binary <file>`(여러 번 지정 가능)은 같은 단계에서 바이너리를 복사합니다:
@@ -420,7 +480,7 @@ python scripts\package_windows_cuda_runtime.py --cuda-path C:\path\to\cuda --sta
 참고 사항:
 
 - 라이선스 파일. 스크립트는 CUDA EULA를 `EULA.txt`(설치 프로그램 레이아웃) 또는 툴킷 루트의 `LICENSE`에서 읽고, cuDNN 라이선스는 cuDNN 루트의 `LICENSE`에서 읽습니다. 또한 각 파일의 내용을 확인합니다. 재배포 아카이브는 모두 `LICENSE`라는 이름의 파일을 포함하므로, 하나의 디렉터리에 풀면 마지막 아카이브의 사본이 나머지를 덮어쓰기 때문입니다. 이 경우 `cuda_cudart`와 `cudnn` 아카이브의 `LICENSE`를 추출하여 `--cuda-license`와 `--cudnn-license`로 전달하십시오. `windows-arm64` `cccl` 아카이브의 `LICENSE`는 CUDA EULA이며, 빌드가 내려받는 CCCL 릴리스에는 라이선스 파일이 없습니다. 따라서 일치하는 `NVIDIA/cccl` 릴리스 태그의 `LICENSE`를 `--cccl-license`로 전달하십시오.
-- 헤더와 재배포. CUDA EULA(Attachment A)는 위의 CUDA DLL과 일부 헤더(`cuda_fp16.h`, `cuda_bf16.h`, `cuda_fp8.h`, `cuda_runtime_api.h`, `vector_types.h`, ...)를 재배포 가능하다고 명시하지만, JIT 커널이 포함하는 모든 헤더를 명시하지는 않습니다(`cooperative_groups.h`, `math_constants.h`, `cuda_runtime.h`, `mma.h`, `driver_types.h`, ...). 이 번들은 자신의 머신에서 사용하기 위한 것입니다. 공개하기 전에 NVIDIA와 약관을 확인하십시오.
+- 헤더와 재배포. CUDA EULA(Attachment A)는 위의 CUDA DLL과 JIT 커널이 포함하는 헤더(`cuda_fp16.h`, `cuda_bf16.h`, `cuda_fp8.h`, `cuComplex.h`, `cuda_runtime_api.h`, `vector_types.h`, ...)를 재배포 가능하다고 명시합니다. 커널은 더 이상 `cooperative_groups.h`, `math_constants.h`, `cuda_runtime.h`, `mma.h`를 포함하지 않으며, 번들도 더 이상 이를 복사하지 않습니다. 번들은 Attachment A에 없는 헤더 여섯 개(`builtin_types.h`, `cuda_device_runtime_api.h`, `driver_types.h`, `surface_types.h`, `texture_types.h`, `vector_functions.hpp`)를 여전히 복사합니다. Linux의 NVRTC는 이들 없이도 모든 커널을 컴파일하며, Windows의 NVRTC로 같은 검사를 실행할 때까지 이들은 유지됩니다. 이 번들은 자신의 머신에서 사용하기 위한 것입니다. 공개하기 전에 NVIDIA와 약관을 확인하십시오.
 - `CUDA_HOME`은 번들의 헤더보다 우선합니다. CUDA 설치 프로그램이 시스템 전체에 설정하는 `CUDA_PATH`는 그렇지 않습니다.
 - 런타임 디렉터리, 번들의 `include\`, `mlxcel.exe`가 들어 있는 폴더는 관리자만(또는 본인만) 쓸 수 있어야 합니다. DLL은 mlxcel 프로세스 안에서 실행되고, 헤더는 GPU 커널로 컴파일되기 때문입니다. `C:\Program Files`에는 이 보호가 적용되어 있습니다. `C:\` 바로 아래에 만든 폴더라면, [ROCm SDK](#amd-rocm-기반-windows)에서 설명한 대로 상속된 접근 권한을 제거하십시오.
 - 번들에는 Visual C++ 런타임이 포함되어 있지 않습니다. Visual Studio도 설치된 검증 호스트에서는 `MSVCP140.dll`과 `VCRUNTIME140.dll`이 System32에서 로드되었습니다. 따라서 이들이 없는 머신에는 Visual C++ Redistributable이 필요합니다. 디스플레이 드라이버만 있는 머신에서는 실행해 보지 않았습니다.
@@ -733,7 +793,7 @@ MLX_ROCM_ARCHITECTURES="gfx1100;gfx1151" cargo build --release --features rocm
 
 ### 실행
 
-바이너리는 `$ROCM_PATH/lib`를 rpath로 가지므로, ROCm 라이브러리가 동적 로더에 등록되어 있지 않아도 `LD_LIBRARY_PATH`는 필요하지 않습니다. GPU 실행은 시작 시 `Runtime device: GPU`를 출력하며, 해당 프로세스는 `rocm-smi --showpids`에 나타납니다.
+바이너리는 `$ORIGIN/../lib:$ROCM_PATH/lib`를 runpath로 가지므로, ROCm 라이브러리가 동적 로더에 등록되어 있지 않아도 `LD_LIBRARY_PATH`는 필요하지 않습니다. 빌드에 사용한 것과 다른 ROCm 런타임에서 실행하려면 [런타임 번들](#런타임-번들)을 참고하십시오. GPU 실행은 시작 시 `Runtime device: GPU`를 출력하며, 해당 프로세스는 `rocm-smi --showpids`에 나타납니다.
 
 ```bash
 ./target/release/mlxcel generate -m models/mlx/Qwen3-0.6B-4bit -p "Hello" -n 50 --temp 0
@@ -762,7 +822,7 @@ hipRTC로 JIT 컴파일된 커널은 사용자별로 디스크에 캐시되며, 
 
 디렉터리에 쓸 수 있는 사람은 GPU에 로드될 컴파일된 코드를 심을 수 있으므로, 디렉터리는 기본값이든 명시적이든, 디렉터리 자체부터 `/`까지 경로의 모든 구성 요소가 본인 또는 root 소유이고 group이나 other가 쓸 수 없을 때만 사용됩니다(root 소유의 sticky 디렉터리인 `/tmp`는 괜찮습니다). `hsaco`, `<version>`, `<arch>`는 비공개 대상을 가리키더라도 심볼릭 링크가 아닌 실제 디렉터리여야 합니다. `~/.cache/mlxcel`과 지정한 디렉터리는 심볼릭 링크일 수 있으며, 그 경우 대상을 기준으로 판단합니다. 경로에서 존재하는 부분을 먼저 검사하므로, 거부된 실행은 아무것도 만들지 않습니다. 거부된 디렉터리는 캐시를 끄며, 이후 모든 실행이 커널을 다시 컴파일하고, mlxcel은 한 줄을 출력합니다. `mlxcel: ROCm kernel disk cache disabled: <directory> <reason>`(reason은 `is not owned by the current user`, `is group- or other-writable`, `is a symbolic link`, `is not a directory`, `cannot be resolved`, `cannot be inspected`, `cannot be created` 중 하나입니다). 또는 디렉터리를 지정할 수 없을 때는 `no directory: MLXCEL_CACHE_DIR and the home directory are unset` 또는 `MLX_HSACO_CACHE_DIR must be an absolute path, got "<value>"`를 출력합니다(`MLXCEL_CACHE_DIR`에도 같습니다). 지정한 디렉터리에서 group과 other의 쓰기 권한을 제거하거나(`chmod go-w <directory>`), `MLX_HSACO_CACHE_DIR`을 비공개 디렉터리로 지정하여 해결하십시오.
 
-`umask`가 `002`이면 group 쓰기가 가능한 디렉터리가 생성됩니다. 그래서 기본 위치의 경우, 위의 모든 검사를 통과하면 mlxcel은 본인이 소유한 디렉터리 중 자신이 관리하는 것에서 group 쓰기 권한을 제거합니다. 대상은 `<arch>`, `<version>`, `hsaco`, 그리고 `MLXCEL_CACHE_DIR`이 설정되어 있지 않을 때의 `~/.cache/mlxcel` 자체입니다. other가 쓸 수 있는 디렉터리는 복구되지 않으며 거부됩니다. group이 쓸 수 있는 명시적 `MLX_HSACO_CACHE_DIR` 또는 `MLXCEL_CACHE_DIR`, 또는 group이 쓸 수 있는 `~/.cache`는 그대로 두며 여전히 거부됩니다.
+`umask`가 `002`이면 group 쓰기가 가능한 디렉터리가 생성됩니다. 그래서 기본 위치의 경우, 위의 모든 검사를 통과하면 mlxcel은 본인이 소유한 디렉터리 중 자신이 관리하는 것에서 group 쓰기 권한을 제거합니다. 대상은 `<arch>`, `<version>`, `hsaco`, 그리고 `MLXCEL_CACHE_DIR`이 설정되어 있지 않을 때의 `~/.cache/mlxcel` 자체입니다. other가 쓸 수 있는 디렉터리는 복구되지 않으며 거부됩니다. group이 쓸 수 있는 명시적 `MLX_HSACO_CACHE_DIR` 또는 `MLXCEL_CACHE_DIR`, 또는 group이 쓸 수 있는 `~/.cache`는 그대로 두며 여전히 거부됩니다. 다만 group만 쓸 수 있고 그 group이 본인 혼자만의 것임이 입증되는 경우는 예외이며, 이는 위 CUDA 캐시의 규칙과 한계를 따릅니다(lablup/mlxcel#3527). 루트를 비공개로 만들 수 없는 컨테이너 볼륨에서는 `MLXCEL_CACHE_TRUSTED_ROOT`가 CUDA 캐시에서와 마찬가지로 이 캐시에도 동작합니다. 볼륨 루트로 지정하고 mlxcel을 한 단계 아래에 두십시오(`MLXCEL_CACHE_DIR=/cache/mlxcel`과 `MLXCEL_CACHE_TRUSTED_ROOT=/cache`). 그러면 루트 아래의 모든 것은 본인이 소유하고 다른 누구도 쓸 수 없는 실제 디렉터리여야 하며, 복구되지 않습니다.
 
 캐시 항목(`.hsaco`, `.txt`, `.hip`)은 일반 파일이고, 심볼릭 링크가 아니며, 본인 또는 root 소유이고 group이나 other의 쓰기 권한이 없을 때에만 사용됩니다. 또한 `.hsaco`는 비어 있지 않아야 하며 모든 `.txt` 줄의 형식이 올바라야 합니다. 그렇지 않으면 커널을 다시 컴파일하고 항목을 교체합니다. 새 항목은 mode `0600`을 받습니다.
 
@@ -774,6 +834,65 @@ hipRTC로 JIT 컴파일된 커널은 사용자별로 디스크에 캐시되며, 
 - **버퍼 캐시 한도, `MLXCEL_CACHE_LIMIT`(ROCm의 기본값 2 GiB).** 해제된 버퍼는 재사용을 위해 캐시되는데, ROCm allocator는 요청된 크기와 정확히 같은 버퍼만 재사용하며, 캐시 한도의 기본값은 메모리 한도(여기서는 76.8 GiB)였습니다. 이제 ROCm 빌드는 `MLXCEL_CACHE_LIMIT`이 달리 지정하지 않으면 캐시를 2 GiB로 제한하며, `0` 또는 `none`은 제한을 해제합니다. 이 변경 이전에는 allocator가 캐시 한도를 아예 무시했으므로 `MLXCEL_CACHE_LIMIT`은 ROCm에서 효과가 없었습니다. decode 처리량은 두 모델 모두에서 128 MiB와 제한 없음 사이에서 변하지 않았고, prefill은 8B 모델에서 128 MiB일 때 16% 떨어졌습니다. 캐시가 각 f16 가중치 복사본을 담지 못하면 매번 다시 할당되기 때문입니다. 512 MiB 이상에서는 측정 가능한 차이가 없었습니다. 2 GiB는 그 손실 없는 가장 작은 값의 네 배이므로, 더 큰 모델의 더 큰 가중치 복사본을 위한 공간이 남습니다.
 
 allocator의 최대 사용량은 활성 버퍼만 세므로, allocator가 보유하는 최대량은 최대 사용량에 캐시 한도를 더한 값입니다. 로드 전 추정이 읽는 메모리 한도(`memory_limit()`, 76.80 GiB)는 두 기본값 어느 쪽으로도 바뀌지 않습니다. 추정의 합계에는 ROCm 빌드에서 in-flight 예산이 포함되며, 이는 `mlxcel inspect`의 별도 `Backend in-flight` 줄로 표시됩니다(lablup/mlxcel#2155). 이를 포함하면 추정치는 640 및 4096 token, 그리고 256에서 4096 MiB까지의 예산에서 Llama-3.1-8B, Qwen2.5-7B, Qwen3-30B-A3B의 측정된 최대 사용량보다 높습니다. 1.20 headroom 계수만으로는 dense 모델에서 부족했습니다.
+
+### 런타임 번들
+
+Linux ROCm 바이너리는 ROCm이 `/opt/rocm`에 있을 필요가 없습니다. ROCm 라이브러리를 다음 순서로 찾습니다(lablup/mlxcel#3594).
+
+1. `LD_LIBRARY_PATH`.
+2. 바이너리가 있는 디렉터리 기준의 `lib/`(`$ORIGIN/../lib`)이므로, 바이너리의 prefix에 풀어 둔 런타임 번들은 변수를 설정하지 않아도 사용됩니다.
+3. 빌드 호스트의 `$ROCM_PATH/lib`(기본값은 `/opt/rocm/lib`). 항상 마지막 항목이며 제외되지 않으므로, 어디에도 번들이 없고 `LD_LIBRARY_PATH`가 설정되지 않은 바이너리는 이전과 똑같이 시스템 ROCm으로 실행됩니다.
+
+검색 경로는 DT_RUNPATH이며, 동적 로더는 `LD_LIBRARY_PATH` 다음에 이를 참조합니다. `readelf -d mlxcel | grep RUNPATH`로 확인할 수 있습니다. 각 ROCm 라이브러리는 자신의 의존성, 커널 데이터, device 코드를 자기 파일 기준 상대 경로로 찾으므로, 번들은 완전할 때만 동작합니다. 시작 시 바이너리는 `libamdhip64`, `librocblas`, `libhipblaslt`, `libhipfft`, `libhiprtc`, `libamd_comgr`, `libhsa-runtime64`가 모두 한 디렉터리(심볼릭 링크를 해석한 경로)에서 로드되었는지 확인합니다. 그렇지 않은 경우, 예를 들어 `LD_LIBRARY_PATH`에 둔 번들에 라이브러리 하나가 빠져 로더가 그것을 `/opt/rocm`에서 가져왔다면, 첫 HIP 호출 전에 중단하고 모든 라이브러리와 그것이 로드된 디렉터리를 출력합니다.
+
+```text
+[mlx-rocm] ROCm libraries were loaded from 2 directories; refusing to mix two ROCm installations:
+  libamdhip64.so.7: /srv/mlxcel-rocm/lib
+  librocblas.so.5: /opt/rocm/core-10.1/lib
+  ...
+```
+
+커널 컴파일러(hiprtc)는 헤더를 다음 순서로 가져옵니다. `ROCM_HOME` 또는 `ROCM_PATH`가 설정되어 있으면 그 경로, 그다음 `libamdhip64`가 로드된 디렉터리 옆의 `include/`(번들의 것), 마지막 fallback으로 `/opt/rocm/include`입니다. 번들에서 실행할 때는 `ROCM_HOME`과 `ROCM_PATH`를 설정하지 마십시오. 둘 중 하나가 다른 헤더를 가리키면 바이너리는 `[mlx-rocm] hiprtc headers: ... ; ignoring ...`을 출력합니다.
+
+`scripts/package_linux_rocm_runtime.py`(Python 3, 표준 라이브러리)는 ROCm SDK에서 번들을 만듭니다. `--rocm-path`의 기본값은 `ROCM_PATH`, 없으면 `/opt/rocm`입니다. TheRock 설치에서 `/opt/rocm`은 `/opt/rocm/core-<version>`으로 연결되는 링크들의 디렉터리이며, 스크립트는 이를 따라갑니다.
+
+```bash
+python3 scripts/package_linux_rocm_runtime.py --arch gfx1151 --out dist
+```
+
+이 명령은 `dist/mlxcel-rocm-runtime-<version>-linux-x86_64.tar.gz`를 생성합니다(ROCm 10.1.0의 `gfx1151` 기준 140 MiB, 압축 해제 시 574 MiB). 바이너리를 빌드한 GPU 대상마다 `--arch`를 한 번씩 지정하십시오. 릴리스 빌드의 일곱 대상(`gfx1100`, `gfx1101`, `gfx1102`, `gfx1150`, `gfx1151`, `gfx1200`, `gfx1201`)은 591 MiB(압축 해제 시 1.1 GiB)가 됩니다. 번들은 SDK 레이아웃을 유지합니다.
+
+- `lib/`에는 `mlxcel`이 로드하는 공유 객체(`libamdhip64`, `libhsa-runtime64`, `libhsa-amd-aqlprofile64`, `libamd_comgr`, `libhiprtc`, `libhiprtc-builtins`, `librocblas`, `libhipblaslt`, `librocroller`, `liborigami`, `libhipfft`, `librocfft`, `librocm_kpack`, `librocprofiler-register`, `libroctx64`)가 soname 링크와 함께 들어 있습니다. `lib/llvm/lib/`에는 comgr가 링크하는 `libLLVM`과 `libclang-cpp`가, `lib/rocm_sysdeps/lib/`에는 ROCm 전용 `libdrm`, `libelf`, `libnuma`, zlib, zstd, xz, bzip2가, `lib/llvm/amdgcn/bitcode/`에는 device 라이브러리가, `lib/rocblas/library/`와 `lib/hipblaslt/library/`에는 요청한 대상으로 줄인 커널 데이터가 들어 있습니다.
+- `.kpack/`에는 해당 대상의 rocBLAS, hipBLASLt, rocFFT device 코드가 들어 있습니다.
+- `include/hip/`에는 커널 컴파일러가 필요로 하는 헤더가 들어 있습니다.
+- `licenses/`에는 포함된 구성 요소의 SDK 라이선스 파일이 들어 있습니다.
+
+ROCm 10.1.0의 `gfx1151`에서, 커널 캐시를 비우고 `/opt/rocm`을 숨긴 상태로 `mlxcel generate`를 실행하자 아래 두 레이아웃 모두에서 모든 ROCm 객체가 번들에서 로드되었습니다. 해당 comgr 빌드는 device 라이브러리를 자기 안에 포함하고 있으며(`lib/llvm/amdgcn`을 제거해도 실행이 통과했고, `include/`를 제거하자 `hip/hip_runtime.h`에서 실패했습니다), hiprtc는 `libhiprtc-builtins`를 열지 않았습니다. 이를 필요로 하는 ROCm 릴리스를 위해 둘 다 어쨌든 포함됩니다.
+
+스크립트는 SDK에 이 중 하나라도 없거나 요청한 대상의 커널 데이터가 없으면 실패하므로, 이후 ROCm 릴리스에서 이름이 바뀐 라이브러리는 패키징할 때 검출됩니다. 시스템 라이브러리는 호스트 의존성으로 남습니다. OpenBLAS, OpenSSL, `libstdc++`, glibc, 그리고 `/dev/kfd`와 `/dev/dri`(`video` 및 `render` 그룹)에 접근할 수 있는 `amdgpu` 커널 드라이버입니다.
+
+두 가지 레이아웃이 동작합니다.
+
+- 하나의 애플리케이션 폴더. `--add-binary`(여러 번 지정 가능)는 바이너리를 번들의 `bin/`에 복사하고, `--stage-dir <empty dir>`는 아카이브 대신 트리를 씁니다. 그러면 `bin/mlxcel`은 `$ORIGIN/../lib`를 통해 `lib/`를 찾습니다.
+
+  ```bash
+  python3 scripts/package_linux_rocm_runtime.py --arch gfx1151 \
+      --stage-dir dist/mlxcel \
+      --add-binary target/release/mlxcel --add-binary target/release/mlxcel-server
+  dist/mlxcel/bin/mlxcel generate -m models/qwen3-0.6b-4bit -p "Hello" -n 32
+  ```
+
+- 별도 디렉터리에 둔 런타임을 launcher가 선택하는 방식. `LD_LIBRARY_PATH`를 압축을 푼 `lib/`로 지정하고 바이너리는 어디에 두어도 됩니다.
+
+  ```bash
+  tar -xzf dist/mlxcel-rocm-runtime-10.1.0-linux-x86_64.tar.gz -C /srv
+  LD_LIBRARY_PATH=/srv/mlxcel-rocm-runtime-10.1.0-linux-x86_64/lib \
+      ./mlxcel generate -m models/qwen3-0.6b-4bit -p "Hello" -n 32
+  ```
+
+번들 디렉터리와 그 위의 모든 디렉터리는 신뢰할 수 있는 계정만 쓸 수 있어야 합니다. 번들의 공유 객체는 mlxcel 프로세스 안에서 실행되고, 헤더와 bitcode는 GPU 커널로 컴파일되기 때문입니다. `scripts/ci/rocm_smoke.sh`는 `MLXCEL_ROCM_SMOKE_BIN`이 번들된 바이너리를 가리키면 그 바이너리에 대해 GPU 검증을 실행하며, 이때 빌드를 건너뛰고 `LD_LIBRARY_PATH`를 호출자가 설정한 그대로 둡니다. 릴리스 워크플로는 번들이 아니라 바이너리만 게시합니다.
+
+번들은 `rocm` 빌드를 대상으로 합니다. IREE HIP 백엔드(`IREE_ROCM_HOME`, `xla-iree`)가 있는 빌드도 번들에서 `libamdhip64.so`를 찾지만, IREE는 번들에 포함되지 않은 `librccl.so`도 열기 때문에, 그런 프로세스는 `/opt/rocm`이 있으면 RCCL과 그 의존성을 거기에서 가져옵니다.
 
 ### 현재 상태
 
