@@ -110,6 +110,22 @@ Diffusion 모델에 영향을 주는 serve 수준 플래그:
 | `--diffusion-sampler entropy-bound\|confidence-threshold` | `entropy-bound` | step별 token 수락 전략. |
 | `--diffusion-threshold FLOAT` | `0.9` | 신뢰도 임계값. 시작 시 `[0, 1]` 범위로 검증됩니다. |
 | `--max-denoising-steps N` | 체크포인트 기본값 (일반적으로 48) | 캔버스 블록당 최대 denoising 반복 횟수. |
+| `--diffusing-interval N` | `1` | N번 denoising step마다 잠정(provisional) 스냅샷을 출력합니다(양의 정수만 허용). |
+
+두 OpenAI 엔드포인트 모두에서 `max_denoising_steps`(양의 정수), `diffusion_sampler`,
+`diffusion_threshold`가 서버 기본값을 단일 요청에 대해 재정의할 수 있습니다. 서버는
+step 수를 구성해 둔 상한으로 클램프합니다
+(서버 상한이 설정되지 않은 경우 체크포인트 기본값으로).
+
+`"stream": true, "diffusing": true`를 사용하면 각 SSE 갱신은 이전 텍스트에
+이어서 붙이는 대신 이를 대체합니다. 채팅 스트림에서는
+`choices[0].delta.reasoning_content`와 `choices[0].delta.content`를 모두
+대체하십시오. raw completions에서는 `choices[0].text`를 대체합니다. 잠정 캔버스는
+reasoning과 답변 사이에서 텍스트를 줄이거나 이동시킬 수 있습니다. 동일한 미리보기는
+건너뜁니다. `finish_reason`이 null이 아닌 chunk가 확정된 결과를 담고 있으며,
+미리보기가 나올 차례가 아니었더라도 그렇습니다. 일반적인 append-only 스트리밍에는
+`diffusing`을 생략하십시오. 비스트리밍 요청과 autoregressive 모델은 이를
+무시합니다.
 
 이미지 입력은 표준 OpenAI `image_url` content part 형식을 따릅니다. 비디오나 오디오를 포함하는 요청은 명확한 오류와 함께 거부되며, 연결은 열린 상태로 유지되고 다음 요청은 정상적으로 처리됩니다.
 

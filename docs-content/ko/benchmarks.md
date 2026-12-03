@@ -132,6 +132,23 @@ scripts/compare_bench_csv.py --before benchmarks/pylm_m5max_vlm_2026-09-09.csv \
 
 이 도구가 존재하는 이유는 2026-09 캠페인에서 공개된 수치 여섯 개가 바로 이런 방식으로 잘못되었고, 각 비교가 서로 다른 일부 검사만 갖춘 채 따로 작성되었기 때문입니다. 이 도구로 다시 확인한 결과, 하드웨어 간 0.35x 열세와 298% 마진은 모두 즉시 거부되고, 61% 동등성 수치는 하니스 불일치로 0이 아닌 종료 코드를 반환하며, 두 호스트 간 쌍 개수 불일치는 대상 목록 정책이 한 곳에 있으므로 해소됩니다. 수정된 마진은 M5 Max에서 105%, M1 Ultra에서 108%로 재현됩니다.
 
+## CUDA performance PR의 serving 주장 (issue #3663)
+
+serving 변경을 주장하는 CUDA performance PR은 직접 실행한 클라이언트가 아니라 `scripts/bench/serving_compare.py`로 보고합니다. 이 스크립트는 각 엔진의 서버(mlxcel-server, 그리고 그것을 갖춘 호스트에서는 vLLM과 SGLang)를 시작하고, 모든 셀을 동일한 `vllm bench serve` 클라이언트(OpenAI chat endpoint, random dataset, `--ignore-eos`, warmup 1회, c=1에서는 16 prompts, 그 외에는 `4 * c`, 모든 엔진에 동일한 seed)로 측정하며, CUDA serving epic(#3671)이 쓰는 레이아웃으로 비교 표를 출력합니다. 원본 클라이언트 JSON은 `bench_results/serving/<UTC timestamp>/` 아래에 보관하고 셀마다 행 하나를 `docs/benchmark_results/serving_compare.csv`에 덧붙입니다. 실패한 요청, 이른 EOS, 또는 (mlxcel의 경우) `/metrics`에 decode step이 없는 셀은 `NOT COMPARABLE`을 출력하고 행을 쓰지 않습니다.
+
+```bash
+# mlxcel only, before and after a change, on a host without vLLM or SGLang servers
+gpu-lock run --tag serving-compare -- python3 scripts/bench/serving_compare.py \
+    --engine mlxcel --model models/gemma-4-31b-it-nvfp4 --concurrency 1,8,32 --shapes 512x128
+
+# all three engines, the epic's reference comparison
+gpu-lock run --tag serving-compare -- python3 scripts/bench/serving_compare.py \
+    --engine mlxcel --engine vllm --engine sglang \
+    --model nvidia/Gemma-4-31B-IT-NVFP4 --concurrency 1,8,32 --shapes 512x128
+```
+
+클라이언트 설치, 서버 명령 템플릿, profiler 아래에서 시작한 서버에 쓰는 `--external`, 출력과 guard 규칙은 [`scripts/bench/serving_compare.md`](../scripts/bench/serving_compare.md)에 있습니다. GB10에서의 단일 실행은 잡음이 크므로, before/after 주장에는 위에서 설명한 대로 반복과 paired delta가 여전히 필요합니다.
+
 ## 권장 벤치마크 명령
 
 저장소에는 `scripts/` 아래에 벤치마크 보조 스크립트가 있습니다. 정확한 인자는 바뀔 수 있으므로 결과를 게시하기 전에 각 스크립트를 직접 확인하십시오.
@@ -776,7 +793,7 @@ acceptance는 프롬프트가 대리로 작용한다는 뻔한 반론도 무너�
 
 ### 모델 자체 MTP head를 사용하는 Qwen 3.5 / 3.6 / 3.8
 
-Qwen은 MTP head를 별도의 동반 체크포인트가 아니라 계열의 일부로 제공하며, 분리된 형태(`Qwen3.8-27B-MTP-bf16`, `-4bit`)이거나 타깃 안에 포함됩니다. 같은 프로토콜로, `qwen3.8-27b-4bit`와 `qwen3.8-27b-mtp-4bit`, 위의 코드 프롬프트, 300 토큰, arm당 샘플 여덟 개입니다.
+Qwen은 MTP head를 별도의 동반 체크포인트가 아니라 계열의 일부로 제공하며, 분리된 형태(`Qwen3.8-27B-MTP-bf16`, `-4bit`)이거나 타깃 안에 포함됩니다. head를 보존하는 base 체크포인트라면 같은 디렉터리를 `--draft-model`에 지정하십시오(#2400): checkpoint index를 통해 `mtp.*` 텐서만 읽으므로 분리된 디렉터리는 필요하지 않습니다. resolver는 `mtp_num_hidden_layers`(export에 따라 root 또는 `text_config`)나 `num_nextn_predict_layers`, 또는 `mtp.*` 텐서 자체로 head를 자동 탐지하므로 `--draft-kind mtp`는 선택 사항이며, kind를 명시적으로 지정하면 여전히 그것이 우선하고 불일치할 때는 경고합니다. 같은 프로토콜로, `qwen3.8-27b-4bit`와 `qwen3.8-27b-mtp-4bit`, 위의 코드 프롬프트, 300 토큰, arm당 샘플 여덟 개입니다.
 
 | 호스트 | 경로 | decode tok/s | 속도 향상 |
 | --- | --- | ---: | ---: |

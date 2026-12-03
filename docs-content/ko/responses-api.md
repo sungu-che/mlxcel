@@ -453,6 +453,8 @@ JSON 와이어 형식이 없는 템플릿(ATEM, Gemma 4, Qwen3-Coder 및 GLM 같
 지시문과 좁혀진 도구 목록만 받으며, 강제된 선택이 호출 없이 끝나면 `warn` 수준으로 기록됩니다.
 문법 엔진이 표현할 수 없는 도구 스키마는 요청을 실패시키는 대신 동일한 지시문 전용 경로로 폴백합니다.
 
+모델이 툴 콜을 시도했지만 어떤 콜도 선언된 함수로 디코딩되지 않으면, 응답은 `status: "failed"`를 갖습니다. 그 `error`에는 `type: "server_error"`, `code: "tool_call_parse_error"`와 처음 거부된 콜을 설명하는 메시지가 들어갑니다. 출력에는 거부된 콜 마크업이 아니라 디코딩된 텍스트만 남습니다. 스트림은 그 응답을 실은 `response.failed`로 끝납니다. 하나의 콜이라도 디코딩되면 응답은 실패하지 않고 사용할 수 있는 콜을 유지합니다. 툴이 켜진 턴에서 생성이 출력 토큰 한도에 도달하면, 완전한 콜이 이미 생성된 경우에도 응답은 `incomplete`이며 `incomplete_details.reason: "max_output_tokens"`를 갖습니다.
+
 모델이 호출과 함께 내보낸 `call_id`는 `function_call` 항목(및 그 스트리밍 이벤트)으로 그대로 전달됩니다. 서버는 모델이 id를 내보내지 않은 경우에만 `call_` id를 발급합니다.
 
 강제된 `tool_choice`는 `json_schema` 타입의 `text.format`과 함께 사용할 수 없습니다.

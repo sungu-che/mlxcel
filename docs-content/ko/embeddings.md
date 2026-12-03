@@ -90,6 +90,7 @@ mlxcel은 OpenAI 호환 `POST /v1/embeddings` 엔드포인트와 오프라인 `m
 | `gemma3_text`, `gemma3` | `Gemma3Embedding` |
 | `embedding_gemma2`, `embedding_gemma2_text` | `EmbeddingGemma2` |
 | `qwen3` | `Qwen3Embedding` |
+| `mistral_contrastive` | `MistralContrastive` |
 | `qwen3_vl` | `Qwen3VLEmbedding` |
 | `lfm2` | `Lfm2Embedding` |
 | `ministral3` | `Ministral3Embedding` |
@@ -440,7 +441,7 @@ mlxcel embed -m LiquidAI/LFM2.5-ColBERT-350M \
 
 - token id 입력은 그대로 사용되며(특수 토큰은 추가되지 않음) 모든 id는 `< vocab_size`여야 합니다.
 - `encoding_format: base64`는 각 벡터를 little-endian f32 바이트로 인코딩하며, 패딩이 있는 표준 base64를 사용합니다. multi-vector(late-interaction) 모델에서 `embedding`은 float 모드에서는 벡터의 목록 `[num_real_tokens][D]`이고, base64 모드에서는 row-major 바이트와 형제 필드 `"shape": [num_real_tokens, D]`입니다.
-- `usage.prompt_tokens`는 특수 토큰을 포함하여 모든 입력의 실제(패딩이 아닌) token 수를 셉니다. `total_tokens`는 이와 같습니다.
+- `usage.prompt_tokens`는 특수 토큰을 포함하여 모든 입력의 실제(패딩이 아닌) token 수를 셉니다. `total_tokens`는 이와 같습니다. Mistral Multimodal Embed의 이미지는 max pooling 이전의 병합된 visual patch당 token 하나이며, 텍스트 token은 세지 않습니다.
 - `image_url` 항목은 `data:image/...;base64,` URI, `file://` 경로, `http(s)://` URL 또는 로컬 경로를 받아들이며 공유 이미지 제한의 적용을 받습니다. 사진은 임베딩되기 전에 EXIF 방향 태그에 따라 똑바로 회전됩니다. 이미지는 한 번에 하나씩 임베딩되고, 텍스트 항목은 token 길이순으로 정렬되어 `--embedding-batch-size` 크기의 micro-batch로 잘린 뒤 요청 순서대로 다시 기록됩니다.
 
 ### 오류

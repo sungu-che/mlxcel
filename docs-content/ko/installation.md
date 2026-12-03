@@ -29,7 +29,7 @@
 | Feature | 기본값 | 효과 |
 |---------|---------|--------|
 | `surgery` | **on** | Axis A 가중치 로드 surgery입니다. 로드 시점에 `scale` / `add` / `prune` / `replace` / `interpolate` 가중치 공간 편집을 수행하는 `--surgery <config.yaml>`과 `MLXCEL_SURGERY`를 제공하며, `mlxcel-surgery` crate를 가져옵니다. surgery 설정이 제공되지 않으면 로드 경로는 이 feature가 없는 빌드와 바이트 단위로 동일합니다. |
-| `webui` | **on** | 관리용 WebUI를 위한 번들된 오프라인 브라우저 셸입니다(issue #1836). 커밋된 `src/webui/assets/` 번들을 `rust-embed`와 `mime_guess`로 내장하므로, 바이너리는 Node 단계 없이 이를 제공합니다. 자세한 내용은 [WebUI 번들링](webui/bundling.md)을 참고하십시오. `--no-default-features`를 지정하면 assets와 내장 의존성이 빠집니다. |
+| `webui` | **on** | 관리용 WebUI를 위한 번들된 오프라인 브라우저 셸입니다(issue #1836). `make webui`가 생성하는 `src/webui/assets/` 번들(빌드하지 않았으면 placeholder 페이지이며, 릴리스 바이너리는 항상 실제 번들을 담고 있습니다)을 `rust-embed`와 `mime_guess`로 내장하므로, 바이너리는 실행 시간에 Node 단계 없이 이를 제공합니다. 자세한 내용은 [WebUI 번들링](webui/bundling.md)을 참고하십시오. `--no-default-features`를 지정하면 assets와 내장 의존성이 빠집니다. |
 | `metal` | off | Apple Silicon Metal GPU 백엔드입니다(`mlxcel-core/metal`에 위임). macOS에서 표준입니다. |
 | `accelerate` | off | Apple Accelerate CPU BLAS 백엔드입니다(`mlxcel-core/accelerate`에 위임). macOS에서 표준입니다. |
 | `cuda` | off | NVIDIA CUDA GPU 백엔드입니다(`mlxcel-core/cuda`에 위임). NVIDIA 호스트에서 필수이며, 일반 빌드는 CPU 전용입니다(아래 함정 안내 참고). |
@@ -500,7 +500,7 @@ python scripts\package_windows_cuda_runtime.py --cuda-path C:\path\to\cuda --sta
 | Router 모드 모델 다운로드와 캐시 제거(WebUI 모델 라이브러리) | 거부됩니다. 이 기능은 디렉터리 fd에 고정된 파일 시스템 작업에 의존하며, 이 작업에는 Windows 구현이 없습니다. |
 | CPU device (`MLXCEL_DEVICE=cpu`, 또는 `cuda` 없이 빌드한 경우) | 빌드되고 로드되지만, 양자화된 matmul이 MLX의 스칼라 CPU 루프로 실행됩니다. 검증된 호스트에서 gemma-4-e4b-it-qat-4bit의 24-token `generate`가 30분 뒤에도 끝나지 않았습니다. |
 | CUDA 런타임 디렉터리와 번들 | RTX Spark N1X(`aarch64-pc-windows-msvc`, 드라이버 617.74, CUDA 13.4, cuDNN 9.27)에서 툴킷 이름을 바꾸고 `CUDA_PATH`를 설정하지 않은 상태로 검증되었습니다. cold JIT 캐시에서의 `mlxcel generate`와 `mlxcel-server` chat 요청이 번들 폴더에서, 그리고 `MLXCEL_CUDA_RUNTIME_DIR`을 통해 실행되었습니다. 로드된 모든 CUDA, cuDNN, NVRTC DLL은 번들에서 가져왔고, 필수 DLL을 제거하면 실행이 예상 경로와 함께 중단되었습니다. 실행하지 않은 항목: x64 GPU 호스트, 디스플레이 드라이버만 있는 머신, cuFFT 또는 cuSOLVER 호출. |
-| 사전 빌드된 릴리스 아카이브 | 아직 없습니다. |
+| 사전 빌드된 릴리스 아카이브 | 아직 공개된 것이 없습니다. `release.yml`은 `windows: true`(또는 `targets: windows`)로 dispatch되어 hosted runner에서 실행될 때 이들을 빌드합니다. x64용 CUDA(`80;86;89;90a;100;120`)와 arm64용 CUDA(`121`)은 NVIDIA DLL 없이 바이너리와 OpenBLAS만 담고, x64용 ROCm은 바이너리에 일곱 대상 런타임 번들을 더합니다. 하드웨어에서 검증되기 전까지 release 이벤트는 이들을 빌드하지 않습니다. |
 | CI | 컴파일 전용이며 GPU가 없습니다. `ci.yml`의 호스팅된 `Windows build (compile-only)` 작업은 Windows 빌드 스크립트, `build_support/`, 오버레이의 런타임 디렉터리 소스, 번들 패키저 또는 MLX pin이 변경되면 `windows-latest`에서 실행됩니다(또는 PR에 `ci:full` 라벨이 붙은 경우이며, 이 라벨은 저장소가 아직 정의하지 않았습니다). 실행되는 항목은 `mlxcel-mlx-pin` 단위 테스트, `tests/` Python 테스트 모음, 그리고 `cargo check -p mlxcel-core --features rocm`을 ROCm 10.1.0 `gfx1151` TheRock SDK에 대해 실행한 결과입니다. 이 SDK는 MLX와 그 HIP 커널을 빌드합니다. Windows에서 `cuda` feature를 빌드하는 CI 작업은 없습니다. 두 오버레이의 런타임 디렉터리 선택에 대한 호스트 테스트는 `overlay-host-tests`에서 Linux로 실행됩니다. |
 
 ## AMD ROCm 기반 Windows
@@ -703,18 +703,17 @@ set MLX_ROCM_ARCHITECTURES=gfx1100;gfx1101;gfx1102;gfx1150;gfx1151;gfx1200;gfx12
 cargo build --release --features rocm -j 8
 ```
 
-RAM이 약 32 GB인 호스트에서는 병렬도를 낮춰 링크하십시오. 일곱 대상 바이너리는 크기가 커서, 메모리가 부족할 때 `-j 8`로 `mlxcel`과 `mlxcel-server`를 나란히 링크하면 `link.exe` `0xC0000142`로 실패했습니다. HIP 오브젝트 컴파일이 끝난 뒤 `-j 2`로 같은 명령을 다시 실행하면 링크가 완료됩니다.
+이는 RDNA3(`gfx1100`, `gfx1101`, `gfx1102`), RDNA3.5(`gfx1150`, `gfx1151`), RDNA4(`gfx1200`, `gfx1201`)에 해당합니다. 바이너리는 bound-device 줄 뒤에 목록을 한 번 `[mlx-rocm] compiled HIP targets: gfx1100,gfx1101,gfx1102,gfx1150,gfx1151,gfx1200,gfx1201` 형식으로 출력하며, `mlxcel generate`는 `HIP architecture <gfx>; compiled for [...]`도 출력합니다. `gfx1151`에서만 실행되었습니다(일곱 대상 바이너리는 이 GPU에서 generate를 수행합니다). 나머지 여섯 대상은 ROCm 10.1.0 `gfx1151` tarball의 `hipcc`로 컴파일했지만 하드웨어에서 실행하지는 않았습니다.
 
-이는 RDNA3(`gfx1100`, `gfx1101`, `gfx1102`), RDNA3.5(`gfx1150`, `gfx1151`), RDNA4(`gfx1200`, `gfx1201`)에 해당합니다. 바이너리는 bound-device 줄 뒤에 목록을 한 번 `[mlx-rocm] compiled HIP targets: gfx1100,gfx1101,gfx1102,gfx1150,gfx1151,gfx1200,gfx1201` 형식으로 출력하며, `mlxcel generate`는 `HIP architecture <gfx>; compiled for [...]`도 출력합니다. `gfx1151`에서만 실행되었습니다(일곱 대상 바이너리는 이 GPU에서 generate를 수행합니다). 나머지 여섯 대상은 ROCm 10.1.0 `gfx1151` tarball의 `hipcc`로 컴파일했지만 하드웨어에서 실행하지는 않았습니다. device 코드는 목록이 늘어날수록 커집니다. ROCm 10.1.0을 사용한 32 GB 검증 호스트에서 측정한 결과는 다음과 같습니다:
+device 코드는 압축된 형태로 저장됩니다. ROCm 백엔드는 `hipcc`에 `--offload-compress`를 항상 전달하며, HIP runtime은 모듈을 로드할 때 code object를 해제합니다. 일곱 대상의 code object는 거의 동일하므로 첫 대상을 넘어서부터는 대상마다 조금만 늘어납니다. ROCm 10.1.0을 사용한 32 GB 검증 호스트에서 측정한 결과는 다음과 같습니다:
 
 | | 일곱 대상 | `gfx1151` 단독 |
 |---|---|---|
-| `mlxcel.exe` | 745,592,320 바이트 (711.1 MiB) | 193,465,856 바이트 (184.5 MiB) |
-| `mlxcel-server.exe` | 735,546,880 바이트 (701.5 MiB) | 183,420,416 바이트 (174.9 MiB) |
-| HIP 커널 아카이브 `mlx_rocm_kernels.lib` | 716.6 MiB | 190.1 MiB |
-| HIP 커널 단계, CMake configure부터 아카이브까지 (`-j 8`, `CMAKE_BUILD_PARALLEL_LEVEL=8`) | 5 min 8 s (cold tree) | 3 min 6 s |
+| `mlxcel.exe` | 127,189,504 바이트 (121.3 MiB) | 121,349,120 바이트 (115.7 MiB) |
+| `mlxcel-server.exe` | 116,089,344 바이트 (110.7 MiB) | 110,248,960 바이트 (105.1 MiB) |
+| HIP 커널 아카이브 `mlx_rocm_kernels.lib` | 113.0 MiB | 107.4 MiB |
 
-모든 HIP 오브젝트가 컴파일된 뒤 `-j 2`로 실행한 두 일곱 대상 바이너리의 최종 링크는 7 min 1 s가 걸렸습니다.
+압축하지 않으면 같은 커밋의 `gfx1151` `mlxcel.exe`는 208,365,568 바이트이고, 일곱 대상 바이너리는 더 이른 커밋에서 745,592,320 바이트로 측정되었습니다. 그때 이 호스트에서 `-j 8`로 두 일곱 대상 바이너리를 링크하면 메모리가 부족해졌습니다(`link.exe` `0xC0000142`). 압축한 빌드는 이제 더 이상 그러하지 않습니다. `gfx1151`에서 decode 속도는 변하지 않았으며(Qwen3-0.6B-4bit, Qwen3-1.7B-bf16, greedy, 출력 동일), decompression 때문에 `mlxcel generate` 실행에 약 0.3 s가 더 걸립니다.
 
 계열별 TheRock tarball은 모든 대상에 대해 컴파일되지만(컴파일러와 device 라이브러리가 모든 대상을 포괄합니다), rocBLAS와 hipBLASLt 커널 데이터 및 `.kpack` 아카이브는 자기 계열의 대상만 담고 있습니다. ROCm 10.1.0 `gfx1151` tarball에는 `gfx1151`용만 있습니다. 전체 목록에 대한 번들은 `therock-dist-windows-multiarch-10.1.0.tar.gz`(4.9 GB, 같은 인덱스)로 빌드하십시오. 이 파일의 `bin\rocblas\library\`, `bin\hipblaslt\library\`, `.kpack\`이 일곱 대상을 모두 포괄합니다. 계열별 tarball(`gfx110X-all`, `gfx1150`, `gfx1151`, `gfx120X-all`)은 각각 자기 계열만 포괄합니다. 대상마다 `--arch`를 하나씩 전달하십시오:
 
@@ -892,7 +891,7 @@ ROCm 10.1.0의 `gfx1151`에서, 커널 캐시를 비우고 `/opt/rocm`을 숨긴
 
 번들 디렉터리와 그 위의 모든 디렉터리는 신뢰할 수 있는 계정만 쓸 수 있어야 합니다. 번들의 공유 객체는 mlxcel 프로세스 안에서 실행되고, 헤더와 bitcode는 GPU 커널로 컴파일되기 때문입니다. `scripts/ci/rocm_smoke.sh`는 `MLXCEL_ROCM_SMOKE_BIN`이 번들된 바이너리를 가리키면 그 바이너리에 대해 GPU 검증을 실행하며, 이때 빌드를 건너뛰고 `LD_LIBRARY_PATH`를 호출자가 설정한 그대로 둡니다. 릴리스 워크플로는 번들이 아니라 바이너리만 게시합니다.
 
-번들은 `rocm` 빌드를 대상으로 합니다. IREE HIP 백엔드(`IREE_ROCM_HOME`, `xla-iree`)가 있는 빌드도 번들에서 `libamdhip64.so`를 찾지만, IREE는 번들에 포함되지 않은 `librccl.so`도 열기 때문에, 그런 프로세스는 `/opt/rocm`이 있으면 RCCL과 그 의존성을 거기에서 가져옵니다.
+IREE HIP 백엔드(`IREE_ROCM_HOME`, `xla-iree`)를 포함하는 빌드라면 패키저에 `--with-rccl`을 전달하십시오. IREE는 `librccl.so`를 이름으로 열며, 이 옵션은 요청한 `--arch` 대상에 대해 RCCL, AMD SMI(비공개 netlink 라이브러리 포함), rocm-core, RCCL 커널 아카이브를 더합니다. 기본 번들과 위의 크기 수치는 RCCL을 제외합니다. `gfx1151`에서 RCCL을 더하면 140 MiB(압축 해제 후 574 MiB)에서 161 MiB(압축 해제 후 603 MiB)로 늘어납니다. AMD의 Ubuntu 24.04 ROCm 10.1.0-3 패키지는 일곱 릴리스 대상 중 여섯 개에 대한 RCCL 아카이브를 제공하지만 `gfx1150`은 제공하지 않습니다. 그 대상을 `--with-rccl`로 요청하면 커널이 빠진 번들이 만들어지는 대신 실패합니다. RCCL은 다른 ROCm 라이브러리와 같은 하나의 설치 규칙을 따릅니다. IREE가 HIP device를 열 때 mlxcel은 그 시점에 로드된 라이브러리를 다시 점검하므로, `LD_LIBRARY_PATH`에 있는 `--with-rccl` 없이 빌드한 번들의 HIP runtime 옆에 `/opt/rocm`의 `librccl.so`가 있으면 디렉터리 목록과 함께 device 열기가 실패합니다.
 
 ### 현재 상태
 

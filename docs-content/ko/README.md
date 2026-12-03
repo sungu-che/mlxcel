@@ -26,7 +26,7 @@ MkDocs 페이지가 추가되더라도 독립적인 Markdown 파일로 읽을 �
 11. `audio-api.md` - 구현된 `/v1/audio` 엔드포인트: 오디오 지원 chat 및 Whisper STT 설정, 컨테이너 및 스트리밍 동작, 요청/응답 레퍼런스, WAV 출력, 검증 순서.
 12. `adding-models.md` - 새 모델 아키텍처를 위한 기여 가이드.
 13. `block-diffusion.md` - DiffusionGemma block-diffusion 생성: 캔버스 denoising 대 autoregressive, CLI 플래그, 처리량, 1단계 제한 사항.
-14. `python-client.md` - OpenAI 호환 서버 위에서 동작하는 `mlxcel` Python 클라이언트: managed 및 connect 모드, 스트리밍, chat, 구조화된 출력, `openai_client` 탈출구, 비동기 사용, 문제 해결.
+14. `python-client.md` (한국어: `python-client.ko.md`) - OpenAI 호환 서버 위에서 동작하는 `mlxcel` Python 클라이언트: 엔진 바이너리 해석과 요구 시 프로비저닝(`python -m mlxcel install`, `MLXCEL_NO_DOWNLOAD`, 버전 기준 캐시), managed 및 connect 모드, 스트리밍, chat, 구조화된 출력, `openai_client` 탈출구, 비동기 사용, 문제 해결.
 15. `audio-preprocessing.md` - 공유 WAV/MP3/FLAC 모델 입력 정규화, 로드된 패밀리 정책, 리소스 제한, 취소, 메트릭, 현재 XLA 기능 경계.
 16. `speculative-acceptance.md` - speculative decoding의 acceptance 규칙, 각 코드 경로가 실행하는 규칙, 분포 보존 보장, 오프라인 `--draft-model` 라우팅, 요청별 acceptance 보고.
 17. `mla-absorbed-decode.md` - 압축된 latent KV cache 위에서의 DeepSeek 계열 행렬 흡수(matrix-absorbed) MLA decode: 항등식, 캐시 레이아웃, 플래그, 검증된 것과 검증되지 않은 것.

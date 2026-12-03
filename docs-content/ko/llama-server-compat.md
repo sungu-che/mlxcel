@@ -118,6 +118,14 @@ b10621은 `/completion`과 `/completions`를 하나의 핸들러로, `/v1/comple
 
 일치는 upstream과 마찬가지로 reasoning을 제거한 뷰가 아니라 원시 생성 스트림에 대해 수행됩니다. 따라서 reasoning 모델에서 `<think>` 블록 안에 나타나는 stop 문자열은 그 지점에서 요청을 끝냅니다. `/v1/messages`는 이를 Anthropic의 `stop_reason: "stop_sequence"`로, 일치한 문자열을 `stop_sequence`에 담아 보고합니다.
 
+### Anthropic Messages API
+
+Claude Code는 `GET /api/hello` 또는 `HEAD /api/hello`로 서버를 탐색할 수 있습니다. 둘 모두 빈 200 응답을 반환하며, API-key 인증이 활성화된 경우 자격 증명을 요구합니다.
+
+`/v1/messages`에서 `thinking.type: "disabled"`는 템플릿의 `enable_thinking` 플래그를 false로 설정하고, 그 밖의 명시적인 thinking 유형은 true로 설정합니다. `thinking`을 생략하면 템플릿 기본값이 유지되며, 명시적인 `chat_template_kwargs`가 우선합니다. reasoning effort를 지원하는 템플릿에는 `output_config.effort`가 전달됩니다. `tool_choice.disable_parallel_tool_use`를 true로 설정하면 스트리밍 여부와 관계없이 첫 번째 tool call까지, 많아야 그것만 반환됩니다.
+
+슬롯별 context window가 알려져 있고 context shifting이 꺼져 있는 텍스트 전용 프롬프트의 경우, 서버는 요청된 token 예산을 남은 공간만큼으로 줄입니다. 그렇게 줄어든 예산에 도달하거나 스케줄러가 슬롯별 context 한계에서 시퀀스를 멈추면 `model_context_window_exceeded`를 보고하고, 일반적인 출력 한도에 도달하면 `max_tokens`를 보고합니다. 어느 쪽 길이 사유든 tool use와 stop 문자열보다 우선합니다. `stop_sequence`는 `stop_reason`이 `stop_sequence`일 때만 일치한 문자열을 담고 그렇지 않으면 `null`이며, 이는 비스트리밍 본문과 `message_start`, 그리고 마지막 `message_delta`에서 모두 그렇습니다.
+
 ### 토큰화, 템플릿, infill 유틸리티 (#1442)
 
 생성하는 대신 프롬프트를 검사하는 b10621의 여섯 라우트가 이제 제공되며, `/tokenize`와 `/detokenize`는 스키마의 나머지 부분을 지원하게 되었습니다.
@@ -184,7 +192,26 @@ b10621의 모든 speculative 옵션은 두 서버 바이너리에서 파싱됩�
 
 KV cache가 모델 내부에 있는 모델(`ModelOwned` 시퀀스 상태 레이아웃: Gemma 3/4, Qwen 3.5, ExaOne 4, GPT-OSS, Ministral 3, Step 3.5, Mellum, Laguna, Nemotron-NAS, LongCat 그리고 [`docs/supported-models.md`](supported-models.md#모델-소유-계열의-kv-cache-모드)에 나열된 다른 패밀리)에는 shift가 trim할 pool cache가 없습니다. 슬롯별 KV 상한(`--max-kv-size` 또는 `--ctx-size` 윈도)이 적용되면 서버는 이런 모델을 context shift를 끈 채로 서빙하고, 모델의 스케줄러가 처음 시작될 때 모델당 한 번 경고를 남깁니다(`--sleep-idle-seconds`에서 깨어난 모델은 이를 반복하지 않으며, 멀티 모델 서버에서는 영향을 받는 모델마다 각자 경고를 남깁니다). 따라서 상한은 컨텍스트 윈도까지 조용히 커지는 대신 admission 거부와 `truncated: true` 중단으로 지켜집니다(#2766, #2783).
 
-같은 이슈에서 배칭 및 슬롯 개수 항목도 닫혔고, #1815는 upstream의 자동 컨텍스트 동작을 마무리했습니다. `--parallel`은 b10621의 전체 값 범위를 받아들이며 기본값은 `-1`(auto)이고, upstream 자체의 auto와 정확히 같이 4개 슬롯으로 해석되며, auto는 기본적으로 `kv_unified`를 활성화합니다. 통합 컨텍스트 예산 방식에서는 모든 슬롯이 `--ctx-size` 윈도 전체를 보면서, 스케줄러는 활성 시퀀스 전체에 걸쳐 하나의 공유 live-token 예산을 적용합니다. 명시적인 `--parallel N` 또는 명시적인 `--max-batch-size`는 `--kv-unified`도 명시되지 않는 한 슬롯별 분리된 윈도를 유지하며, `--no-kv-unified`는 분리된 윈도를 강제합니다. `--batch-size`는 `--prefill-chunk-size`에 `aliased`로 분류됩니다(같은 논리적 prefill 배치이며, ADR 0007 이후 upstream과 같은 2048 기본값). `--ubatch-size`는 `not_applicable`입니다(통합 메모리에는 물리적 마이크로 배치가 없으며, 값은 받아들여지고 시작 시 고지되며 `/props`에 보고됨). `--swa-full`은 `not_applicable`이며 설정되면 거부됩니다. sliding-window 패밀리는 체크포인트의 `sliding_window`로부터 자체 ring 캐시를 구성하고, 이 플래그가 upstream에서 확보해 주는 상태 연산은 ring 크기가 아니라 스케줄러가 소유한 캐시에 게이트되어 있기 때문입니다. 단일 대시 표기인 `-np`, `-kvu`, `-no-kvu`, `-ub`는 argv pre-pass를 통해 재작성됩니다.
+같은 이슈에서 배칭 및 슬롯 개수 항목도 닫혔고, #1815는 upstream의 자동 컨텍스트 동작을 마무리했습니다. `--parallel`은 b10621의 전체 값 범위를 받아들이며 기본값은 `-1`(auto)이고, upstream 자체의 auto와 정확히 같이 4개 슬롯으로 해석되며, auto는 기본적으로 `kv_unified`를 활성화합니다. 통합 컨텍스트 예산 방식에서는 모든 슬롯이 `--ctx-size` 윈도 전체를 보면서, 스케줄러는 활성 시퀀스 전체에 걸쳐 하나의 공유 live-token 예산을 적용합니다. 명시적인 `--parallel N` 또는 명시적인 `--max-batch-size`는 `--kv-unified`도 명시되지 않는 한 슬롯별 분리된 윈도를 유지하며, `--no-kv-unified`는 분리된 윈도를 강제합니다. `--batch-size`는 `--prefill-chunk-size`에 `aliased`로 분류됩니다(같은 논리적 prefill 배치이며, ADR 0007 이후 upstream과 같은 2048 기본값). `--ubatch-size`는 `not_applicable`입니다(통합 메모리에는 물리적 마이크로 배치가 없으며, 값은 받아들여지고 시작 시 고지되며 `/props`에 보고됨). `--swa-full`(`LLAMA_ARG_SWA_FULL`, 기본값 `false`)은 `supported`입니다(#3257). 단일 대시 표기인 `-np`, `-kvu`, `-no-kvu`, `-ub`는 argv pre-pass를 통해 재작성됩니다.
+
+#### Full-size sliding-window KV retention (`--swa-full`, #3257)
+
+기본값(`--swa-full false`)에서는 스케줄러가 소유한 sliding-window 패밀리(Gemma 3와 Gemma 4 text/VL/Unified 등, #3256)가 체크포인트의 `sliding_window`를 지난 sliding 블록을 예산 상한이 있는 퇴역(retired) 목록으로 보냅니다. prompt-cache 예산 압박이 있으면 퇴역한 블록이 eviction될 수 있으므로, 이후 eviction된 범위 앞에서 diverge하면 폴백이 발생합니다(`sliding_window_evicted`).
+
+`--swa-full`(또는 `LLAMA_ARG_SWA_FULL=1`)을 넘기면 라이브 시퀀스의 모든 sliding 블록을 기증(donate) 전까지 고정(pinned) 상태로 유지하는 방식을 선택합니다. `logical_start`는 계속 전진하므로 attention 수치 계산은 윈도화된 상태로 이전과 동일하게 유지되며, 단지 블록 퇴역만 건너뜁니다. 그러면 임의의 블록 경계에서의 divergence도 일반적인 LRU eviction 하에서 prompt-cache 항목의 수명 동안 full-attention 패밀리처럼 재사용됩니다.
+
+`gemma-4-12b-it`의 시퀀스당 메모리 비용(40개의 sliding layer, 320 KiB/token, K와 V 저장, window 1024):
+
+| 컨텍스트 길이 | 윈도화 기본값 | `--swa-full` 사용 시 |
+|----------------|------------------|-------------------|
+| 8k (8,192)     | 320 MiB          | 2.5 GiB           |
+| 32k (32,768)   | 320 MiB          | 10 GiB            |
+| 128k (131,072) | 320 MiB          | 40 GiB            |
+
+참고:
+- 시작 시 mlxcel은 해석된 컨텍스트 길이에서 윈도화 및 full-size sliding KV 추정치를 모두 기록에 남기고, full-size 수치를 메모리 preflight 추정기에 공급하므로, full-size로는 맞지 않는 컨텍스트는 조용히 윈도화되는 대신 admission에서 거부됩니다.
+- 스케줄러가 소유한 sliding layer가 없는 모델에서는 `--swa-full`이 모델 유형을 지목하는 경고 하나를 남기고 효과가 없습니다(시작을 거부하지 않으므로 하나의 실행 스크립트가 여러 모델에서 그대로 동작합니다).
+- prompt cache를 끈 상태(`--no-prompt-cache` / `--no-cache-prompt`)에서도 `--swa-full`은 라이브 시퀀스에 대해서만 모든 sliding 블록을 유지하므로, context shift의 경우에만 유용합니다.
 
 ### prompt cache는 모든 텍스트 라우트를 포괄합니다 (#1473)
 
@@ -215,7 +242,9 @@ b10621의 WebUI는 생성 도중 탭을 닫았다가 답변을 잃지 않고 다
 OpenAI Responses의 retrieve/cancel 표면(`GET /v1/responses/:id`, `POST /v1/responses/:id/cancel`)은 변경되지 않았으며 별도의 메커니즘으로 남아 있습니다. 이것과 스트림 수명 주기 사이의 변환은 주장하지 않습니다.
 ### Health, props, slots, metrics, 슬롯 영속화 (#1440)
 
-`/health`와 `/v1/health`는 이제 b10621과 정확히 같이 동작합니다. 준비 완료 응답은 `200 {"status": "ok"}`뿐이고, 준비되지 않은 응답은 upstream의 `503 {"error": {"code": 503, "message": "Loading model", "type": "unavailable_error"}}` 엔벌로프이며, 부하는 더 이상 응답을 바꾸지 않습니다. **예전의 `503 {"status": "no slot available"}` 포화 신호를 위해 `/health`를 감시하던 배포는 `GET /slots?fail_on_no_slot=1`로 옮겨야 합니다.** 이는 유휴 슬롯이 없을 때 b10621의 `503 no slot available` 엔벌로프로 응답합니다. 예전의 풍부한 health 본문(배치 게이지, 관측성 카운터)을 파싱하던 probe는 이제 그 데이터를 `GET /slots`와 `GET /metrics`에서 찾을 수 있습니다.
+기본적으로 `/health`와 `/v1/health`는 b10621과 정확히 같이 동작합니다. 준비 완료 응답은 `200 {"status": "ok"}`뿐이고, 준비되지 않은 응답은 upstream의 `503 {"error": {"code": 503, "message": "Loading model", "type": "unavailable_error"}}` 엔벌로프이며, 부하는 더 이상 응답을 바꾸지 않습니다. **예전의 `503 {"status": "no slot available"}` 포화 신호를 위해 `/health`를 감시하던 배포는 `GET /slots?fail_on_no_slot=1`로 옮겨야 합니다.** 이는 유휴 슬롯이 없을 때 b10621의 `503 no slot available` 엔벌로프로 응답합니다. 예전의 풍부한 health 본문(배치 게이지, 관측성 카운터)을 파싱하던 probe는 이제 그 데이터를 `GET /slots`와 `GET /metrics`에서 찾을 수 있습니다.
+
+mlxcel의 opt-in 옵션 `--stall-timeout SECONDS`(`MLXCEL_STALL_TIMEOUT`, 기본값 `0`은 비활성화)는 liveness probe가 batch 스케줄러가 멈춘 상태를 감지할 수 있게 합니다. 로드된 worker가 처리할 일이 남아 있는데 timeout보다 오래 진행이 없으면 두 health 라우트 모두 `503 {"error":{"code":503,"message":"Engine stalled","type":"unavailable_error"}}`를 반환합니다. 기한은 마지막 스케줄러 step(또는 유휴 상태일 때 도착한 첫 요청) 이후부터 단조 시계(monotonic clock)로 흐르므로, 나중에 도착하는 요청이 이를 늦출 수 없고 wall-clock 조정으로도 이를 발생시키거나 숨길 수 없습니다. 다음 step이 준비 완료 응답을 되돌립니다. 유휴 worker는 정상 상태를 유지하며, `--sleep-idle-seconds` 이후 다시 로드되는 worker는 재로드가 끝난 뒤에야 기한이 설정됩니다. 가장 긴 단일 스케줄러 step보다 긴 timeout을 선택하십시오. prefill chunk 하나, batched decode step 하나, admission 시의 vision 또는 audio encode, 첫 요청의 kernel compilation이 그 대상이 될 수 있습니다.
 
 `GET /props`는 upstream과 같이 무조건 마운트되며 b10621의 키 집합을 보고합니다. `default_generation_settings`는 이제 평평한 맵이 아니라 upstream의 `{params, n_ctx}` 형태입니다(**`default_generation_settings.temperature`를 읽던 클라이언트는 `default_generation_settings.params.temperature`를 읽어야 합니다**). 페이로드에는 모델 정체성(`model_alias`, `model_ftype`, `model_path`), `modalities`, `media_marker`, 세 개의 엔드포인트 토글, `ui` / `ui_settings`, `chat_template`과 `chat_template_caps`, `bos_token` / `eos_token`, `build_info`, `is_sleeping`, `cors_proxy_enabled`가 포함됩니다. `--ctx-size 0`이 모델 윈도를 도출할 때 `n_ctx`는 `/slots`와 `/v1/models`가 보고하는 것과 같은 양수의 유효 슬롯별 값이며, unified 모드에서는 나눈 몫이 아니라 모든 슬롯에 대해 구성된 윈도 전체입니다. mlxcel 고유의 해석된 설정 키는 최상위 확장으로 유지됩니다(`kv_unified`, `kv_cache_mode`, `kv_bits`, `speculative`, `capabilities`, 그리고 `geometry` 아래의 컨텍스트/배치 기하). `--props`는 이제 `POST /props`만 게이트하며, 이는 아무것도 바꾸지 않고 `{"success": true}`를 확인 응답하는데, upstream의 핸들러와 정확히 같습니다.
 
