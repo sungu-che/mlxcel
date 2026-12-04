@@ -3,8 +3,8 @@
     "repo": "lablup/mlxcel",
     "ref": "main",
     "dir": "docs",
-    "commit": "517ede2d7b0e3f16c8480909b365234d17699702",
-    "commitDate": "2026-12-03T00:35:10Z"
+    "commit": "2f9dc85e919aaeaf295d5ed1fe93902872e3bf36",
+    "commitDate": "2026-12-04T03:35:17Z"
   },
   "files": [
     {
@@ -53,7 +53,7 @@
       "name": "CONTINUOUS_BATCHING.md",
       "slug": "CONTINUOUS_BATCHING",
       "title": "Continuous batching and disaggregated serving",
-      "size": 117916
+      "size": 130480
     },
     {
       "name": "dense-prediction.md",
@@ -83,7 +83,7 @@
       "name": "environment-variables.md",
       "slug": "environment-variables",
       "title": "Environment variables",
-      "size": 338982
+      "size": 343319
     },
     {
       "name": "sparse-paged-decode.md",
@@ -125,7 +125,7 @@
       "name": "llama-server-compat.md",
       "slug": "llama-server-compat",
       "title": "llama-server compatibility boundary (b10621)",
-      "size": 164372
+      "size": 164945
     },
     {
       "name": "macos-memory.md",
@@ -227,7 +227,7 @@
       "name": "supported-models.md",
       "slug": "supported-models",
       "title": "Supported models",
-      "size": 418706
+      "size": 418568
     },
     {
       "name": "temperature-0-block-history-flip.md",
