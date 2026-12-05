@@ -3,15 +3,15 @@
     "repo": "lablup/mlxcel",
     "ref": "main",
     "dir": "docs",
-    "commit": "2f9dc85e919aaeaf295d5ed1fe93902872e3bf36",
-    "commitDate": "2026-12-04T03:35:17Z"
+    "commit": "e9357c90ea4c35a9e2259d02dd600be8e78d6bdb",
+    "commitDate": "2026-12-05T03:12:15Z"
   },
   "files": [
     {
       "name": "mtp-policy-api.md",
       "slug": "mtp-policy-api",
       "title": "Adaptive MTP policy API (`/v1/internal/mtp-policy`)",
-      "size": 14626
+      "size": 14747
     },
     {
       "name": "architecture.md",
@@ -35,7 +35,7 @@
       "name": "block-diffusion.md",
       "slug": "block-diffusion",
       "title": "Block-diffusion generation (DiffusionGemma)",
-      "size": 9480
+      "size": 12315
     },
     {
       "name": "cascade-attention.md",
@@ -53,19 +53,19 @@
       "name": "CONTINUOUS_BATCHING.md",
       "slug": "CONTINUOUS_BATCHING",
       "title": "Continuous batching and disaggregated serving",
-      "size": 130480
+      "size": 130492
     },
     {
       "name": "dense-prediction.md",
       "slug": "dense-prediction",
       "title": "Dense prediction",
-      "size": 28657
+      "size": 31378
     },
     {
       "name": "distributed.md",
       "slug": "distributed",
       "title": "Distributed inference",
-      "size": 57755
+      "size": 59950
     },
     {
       "name": "docker.ko.md",
@@ -77,13 +77,13 @@
       "name": "embeddings.md",
       "slug": "embeddings",
       "title": "Embeddings and reranking APIs and CLI",
-      "size": 72269
+      "size": 72725
     },
     {
       "name": "environment-variables.md",
       "slug": "environment-variables",
       "title": "Environment variables",
-      "size": 343319
+      "size": 346846
     },
     {
       "name": "sparse-paged-decode.md",
@@ -101,7 +101,7 @@
       "name": "image-generation.md",
       "slug": "image-generation",
       "title": "Image generation",
-      "size": 97294
+      "size": 106180
     },
     {
       "name": "installation.md",
@@ -179,13 +179,13 @@
       "name": "audio-api.md",
       "slug": "audio-api",
       "title": "OpenAI audio API (`/v1/audio`)",
-      "size": 19125
+      "size": 20018
     },
     {
       "name": "responses-api.md",
       "slug": "responses-api",
       "title": "OpenAI Responses API subset (`/v1/responses`)",
-      "size": 66061
+      "size": 67691
     },
     {
       "name": "python-client.md",
@@ -215,7 +215,7 @@
       "name": "server-features.md",
       "slug": "server-features",
       "title": "Server features and deployment guide",
-      "size": 32484
+      "size": 32564
     },
     {
       "name": "speculative-acceptance.md",
@@ -227,7 +227,7 @@
       "name": "supported-models.md",
       "slug": "supported-models",
       "title": "Supported models",
-      "size": 418568
+      "size": 455022
     },
     {
       "name": "temperature-0-block-history-flip.md",
@@ -239,7 +239,7 @@
       "name": "f32-attention-widen-audit.md",
       "slug": "f32-attention-widen-audit",
       "title": "The f32 attention widen audit",
-      "size": 12256
+      "size": 12475
     },
     {
       "name": "f32-promotion-audit.md",
@@ -269,7 +269,7 @@
       "name": "vision-model-scope.md",
       "slug": "vision-model-scope",
       "title": "Vision model scope",
-      "size": 14828
+      "size": 15174
     },
     {
       "name": "webui-integration-matrix.md",
