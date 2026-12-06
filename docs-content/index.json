@@ -3,8 +3,8 @@
     "repo": "lablup/mlxcel",
     "ref": "main",
     "dir": "docs",
-    "commit": "e9357c90ea4c35a9e2259d02dd600be8e78d6bdb",
-    "commitDate": "2026-12-05T03:12:15Z"
+    "commit": "0f6fc8e66a567084defb84c24e383cffd9339d80",
+    "commitDate": "2026-12-06T10:14:06Z"
   },
   "files": [
     {
@@ -35,7 +35,7 @@
       "name": "block-diffusion.md",
       "slug": "block-diffusion",
       "title": "Block-diffusion generation (DiffusionGemma)",
-      "size": 12315
+      "size": 20184
     },
     {
       "name": "cascade-attention.md",
@@ -53,7 +53,7 @@
       "name": "CONTINUOUS_BATCHING.md",
       "slug": "CONTINUOUS_BATCHING",
       "title": "Continuous batching and disaggregated serving",
-      "size": 130492
+      "size": 131033
     },
     {
       "name": "dense-prediction.md",
@@ -65,7 +65,7 @@
       "name": "distributed.md",
       "slug": "distributed",
       "title": "Distributed inference",
-      "size": 59950
+      "size": 60091
     },
     {
       "name": "docker.ko.md",
@@ -83,7 +83,7 @@
       "name": "environment-variables.md",
       "slug": "environment-variables",
       "title": "Environment variables",
-      "size": 346846
+      "size": 347167
     },
     {
       "name": "sparse-paged-decode.md",
@@ -227,7 +227,7 @@
       "name": "supported-models.md",
       "slug": "supported-models",
       "title": "Supported models",
-      "size": 455022
+      "size": 457287
     },
     {
       "name": "temperature-0-block-history-flip.md",
@@ -239,7 +239,7 @@
       "name": "f32-attention-widen-audit.md",
       "slug": "f32-attention-widen-audit",
       "title": "The f32 attention widen audit",
-      "size": 12475
+      "size": 12552
     },
     {
       "name": "f32-promotion-audit.md",
@@ -257,7 +257,7 @@
       "name": "turbo-kv-cache.md",
       "slug": "turbo-kv-cache",
       "title": "TurboQuant KV cache",
-      "size": 67163
+      "size": 68640
     },
     {
       "name": "decisions.md",
@@ -269,7 +269,7 @@
       "name": "vision-model-scope.md",
       "slug": "vision-model-scope",
       "title": "Vision model scope",
-      "size": 15174
+      "size": 15230
     },
     {
       "name": "webui-integration-matrix.md",
