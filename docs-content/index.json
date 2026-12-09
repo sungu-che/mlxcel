@@ -3,8 +3,8 @@
     "repo": "lablup/mlxcel",
     "ref": "main",
     "dir": "docs",
-    "commit": "0f6fc8e66a567084defb84c24e383cffd9339d80",
-    "commitDate": "2026-12-06T10:14:06Z"
+    "commit": "0b4c42cd7d200b3d5bf3f8929e46006aed467e67",
+    "commitDate": "2026-12-09T13:50:49Z"
   },
   "files": [
     {
@@ -53,7 +53,7 @@
       "name": "CONTINUOUS_BATCHING.md",
       "slug": "CONTINUOUS_BATCHING",
       "title": "Continuous batching and disaggregated serving",
-      "size": 131033
+      "size": 134162
     },
     {
       "name": "dense-prediction.md",
@@ -65,7 +65,7 @@
       "name": "distributed.md",
       "slug": "distributed",
       "title": "Distributed inference",
-      "size": 60091
+      "size": 60092
     },
     {
       "name": "docker.ko.md",
@@ -77,13 +77,13 @@
       "name": "embeddings.md",
       "slug": "embeddings",
       "title": "Embeddings and reranking APIs and CLI",
-      "size": 72725
+      "size": 72880
     },
     {
       "name": "environment-variables.md",
       "slug": "environment-variables",
       "title": "Environment variables",
-      "size": 347167
+      "size": 347538
     },
     {
       "name": "sparse-paged-decode.md",
@@ -125,7 +125,7 @@
       "name": "llama-server-compat.md",
       "slug": "llama-server-compat",
       "title": "llama-server compatibility boundary (b10621)",
-      "size": 164945
+      "size": 165141
     },
     {
       "name": "macos-memory.md",
@@ -143,7 +143,7 @@
       "name": "README.md",
       "slug": "README",
       "title": "mlxcel documentation layout",
-      "size": 10257
+      "size": 10536
     },
     {
       "name": "adding-models.md",
@@ -185,19 +185,25 @@
       "name": "responses-api.md",
       "slug": "responses-api",
       "title": "OpenAI Responses API subset (`/v1/responses`)",
-      "size": 67691
+      "size": 69075
     },
     {
       "name": "python-client.md",
       "slug": "python-client",
       "title": "Python client",
-      "size": 21609
+      "size": 22153
     },
     {
       "name": "python-client.ko.md",
       "slug": "python-client.ko",
       "title": "Python 클라이언트",
-      "size": 21696
+      "size": 22276
+    },
+    {
+      "name": "releasing.md",
+      "slug": "releasing",
+      "title": "Releasing mlxcel",
+      "size": 3888
     },
     {
       "name": "docker.md",
@@ -215,7 +221,7 @@
       "name": "server-features.md",
       "slug": "server-features",
       "title": "Server features and deployment guide",
-      "size": 32564
+      "size": 32639
     },
     {
       "name": "speculative-acceptance.md",
@@ -227,7 +233,7 @@
       "name": "supported-models.md",
       "slug": "supported-models",
       "title": "Supported models",
-      "size": 457287
+      "size": 463598
     },
     {
       "name": "temperature-0-block-history-flip.md",
