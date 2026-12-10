@@ -91,6 +91,7 @@ mlxcel은 OpenAI 호환 `POST /v1/embeddings` 엔드포인트와 오프라인 `m
 | `embedding_gemma2`, `embedding_gemma2_text` | `EmbeddingGemma2` |
 | `qwen3` | `Qwen3Embedding` |
 | `mistral_contrastive` | `MistralContrastive` |
+| `modernvbertr2_granite_naflex_qformer` | `GraniteEmbeddingVision` |
 | `qwen3_vl` | `Qwen3VLEmbedding` |
 | `lfm2` | `Lfm2Embedding` |
 | `ministral3` | `Ministral3Embedding` |
@@ -114,7 +115,7 @@ hidden state `[B, L, D]`(f32로 캐스팅)와 attention mask `[B, L]`(int32, `1`
 | `max` | `max(where(mask == 0, -inf, hidden), axis=1)`. |
 | `lasttoken` | `hidden[b, last_real_index[b], :]`. 모두 패딩인 행은 `L - 1`을 사용합니다. 왼쪽 및 오른쪽 패딩 모두에서 올바릅니다. |
 
-지원되지 않는 모드(`weightedmean`, `mean_sqrt_len_tokens`, `include_prompt: false`, 둘 이상의 legacy 플래그 설정)는 조용한 fallback이 아니라 모드를 명시한 로드 오류입니다.
+지원되지 않는 모드(`weightedmean`, `mean_sqrt_len_tokens`, `cls` 외의 모드와 함께 쓴 `include_prompt: false`, 둘 이상의 legacy 플래그 설정)는 조용한 fallback이 아니라 모드를 명시한 로드 오류입니다. `include_prompt: false`는 `cls`와 함께일 때 허용되는데, CLS pooling은 프롬프트 마스크와 무관하게 첫 번째 token을 읽기 때문입니다.
 
 해석 순서:
 
@@ -441,7 +442,7 @@ mlxcel embed -m LiquidAI/LFM2.5-ColBERT-350M \
 
 - token id 입력은 그대로 사용되며(특수 토큰은 추가되지 않음) 모든 id는 `< vocab_size`여야 합니다.
 - `encoding_format: base64`는 각 벡터를 little-endian f32 바이트로 인코딩하며, 패딩이 있는 표준 base64를 사용합니다. multi-vector(late-interaction) 모델에서 `embedding`은 float 모드에서는 벡터의 목록 `[num_real_tokens][D]`이고, base64 모드에서는 row-major 바이트와 형제 필드 `"shape": [num_real_tokens, D]`입니다.
-- `usage.prompt_tokens`는 특수 토큰을 포함하여 모든 입력의 실제(패딩이 아닌) token 수를 셉니다. `total_tokens`는 이와 같습니다. Mistral Multimodal Embed의 이미지는 max pooling 이전의 병합된 visual patch당 token 하나이며, 텍스트 token은 세지 않습니다.
+- `usage.prompt_tokens`는 특수 토큰을 포함하여 모든 입력의 실제(패딩이 아닌) token 수를 셉니다. `total_tokens`는 이와 같습니다. Mistral Multimodal Embed의 이미지는 max pooling 이전의 병합된 visual patch당 token 하나이며, 텍스트 token은 세지 않습니다. Granite Embedding Vision R2의 이미지는 선두 `<bos>`와 connector 행당 token 하나를 셉니다. `h x w` patch 그리드가 `nh x nw`(`h / 2`, `w / 2`)로 압축될 때 `nh * (nw + 1)`이며, 추가되는 한 열은 각 그리드 행 뒤의 개행 행입니다.
 - `image_url` 항목은 `data:image/...;base64,` URI, `file://` 경로, `http(s)://` URL 또는 로컬 경로를 받아들이며 공유 이미지 제한의 적용을 받습니다. 사진은 임베딩되기 전에 EXIF 방향 태그에 따라 똑바로 회전됩니다. 이미지는 한 번에 하나씩 임베딩되고, 텍스트 항목은 token 길이순으로 정렬되어 `--embedding-batch-size` 크기의 micro-batch로 잘린 뒤 요청 순서대로 다시 기록됩니다.
 
 ### 오류
@@ -458,7 +459,7 @@ mlxcel embed -m LiquidAI/LFM2.5-ColBERT-350M \
 
 | 플래그 | 환경 변수 | 기본값 | 의미 |
 |------|-----|---------|---------|
-| `-m <embedding checkpoint>` | `LLAMA_ARG_MODEL` | | 체크포인트를 `/v1/embeddings`에서 서비스하며, 채팅은 로드되지 않은 상태로 유지됩니다. |
+| `-m <embedding checkpoint>` | `LLAMA_ARG_MODEL` | | 체크포인트를 `/v1/embeddings`에서 서비스하며, 채팅은 로드되지 않은 상태로 유지됩니다. 임베딩 worker가 시작되면 `/health`가 `200 {"status": "ok"}`를 보고합니다(#3799). |
 | `--embedding-model <path or repo-id>` | `LLAMA_ARG_EMBEDDING_MODEL`, `MLXCEL_EMBEDDING_MODEL` | 미설정 | `-m`의 채팅 모델과 함께 `/v1/embeddings`에서 서비스되는 두 번째 체크포인트입니다. `-m`과 같은 방식으로 해석되고 자동 다운로드됩니다. `-m`의 임베딩 체크포인트와 함께 지정하면 시작 오류("two embedding models")입니다. 명시한 `--embedding-model`의 로드 실패는 시작 오류이며, `-m` 임베딩 체크포인트의 로드 실패는 로그에 기록되고 라우트는 `501`로 응답합니다. |
 | `--embedding-batch-size N` | `MLXCEL_EMBEDDING_BATCH_SIZE` | `16` | forward pass당 텍스트 수. |
 | `--embedding-max-length N` | `MLXCEL_EMBEDDING_MAX_LENGTH` | 파생 | 도출된 `max_length`를 낮춥니다. |
@@ -597,7 +598,7 @@ POST /v1/rerank
 
 | 플래그 | 환경 변수 | 기본값 | 의미 |
 |------|-----|---------|---------|
-| `-m <cross-encoder checkpoint>` | `LLAMA_ARG_MODEL` | | 단일 label `ForSequenceClassification` 체크포인트를 `/v1/rerank`에서 서비스하며, 채팅은 로드되지 않은 상태로 유지됩니다. |
+| `-m <cross-encoder checkpoint>` | `LLAMA_ARG_MODEL` | | 단일 label `ForSequenceClassification` 체크포인트를 `/v1/rerank`에서 서비스하며, 채팅은 로드되지 않은 상태로 유지됩니다. 해당 worker가 시작되면 `/health`가 `200 {"status": "ok"}`를 보고합니다(#3799). |
 | `--reranker-model <path or repo-id>` | `LLAMA_ARG_RERANKER_MODEL`, `MLXCEL_RERANKER_MODEL` | 미설정 | `-m`의 채팅 모델과 함께 `/v1/rerank`에서 서비스되는 체크포인트입니다. `-m`과 같은 방식으로 해석되고 자동 다운로드됩니다. generative reranker에 접근하는 유일한 방법입니다. |
 | `--rerank-batch-size N` | `MLXCEL_RERANK_BATCH_SIZE` | `0` (종류별 기본값: 텍스트는 8, 멀티모달은 2) | forward pass당 쿼리/문서 쌍 수. |
 

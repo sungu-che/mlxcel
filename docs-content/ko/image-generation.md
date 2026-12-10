@@ -2,11 +2,12 @@
 
 mlxcel은 `mlxcel generate-image`와 OpenAI 호환 서버 라우트 `POST /v1/images/generations`, `POST /v1/images/edits`를 통해 이미지를 생성하고 편집합니다. 이 페이지는 `src/imagegen/`의 모델 독립 런타임, 즉 요청 타입, 체크포인트 probe, 스케줄러, latent packing, FLUX.2 VAE, Z-Image DiT 블록, PNG 출력, CLI, 서버 라우트, 그리고 모델 이슈가 패밀리를 등록하는 방법을 다룹니다.
 
-**현재 상태.** 등록된 패밀리: `flux2`([FLUX.2 Klein](#flux2-klein-flux2)), `z_image`([Z-Image](#z-image)), `bonsai`([Prism Bonsai](#prism-bonsai-bonsai)), `ernie_image`([ERNIE-Image](#ernie-image-ernie_image)), `mage_flow`([Mage-Flow](#mage-flow-mage_flow)), `qwen_image`([Qwen-Image](#qwen-image-qwen_image)), `ideogram4`([Ideogram 4](#ideogram-4-ideogram4)), `ming_image`([Ming-Image](#ming-image-ming_image)), `llada_image`([LLaDA-Image](#llada-image-llada_image)), `moss_image`([MOSS-Image](#moss-image-moss_image)). 이미지 생성 에픽(`lablup/mlxcel#2348`)의 각 모델은 자신의 transformer와 텍스트 conditioner, 그리고 패밀리 표에 한 행을 추가합니다. probe가 인식하지만 `FAMILIES`에 없는 체크포인트는 `image generation family <family> is not supported by this build`로 실패하며, `mlxcel-server --image-model`도 설계상 시작 시점에 실패합니다([서버](#서버) 참고).
+**현재 상태.** 등록된 패밀리: `flux2`([FLUX.2 Klein](#flux2-klein-flux2)), `flux3`([FLUX.3 Image Klein](#flux3-image-klein-flux3)), `z_image`([Z-Image](#z-image)), `bonsai`([Prism Bonsai](#prism-bonsai-bonsai)), `ernie_image`([ERNIE-Image](#ernie-image-ernie_image)), `mage_flow`([Mage-Flow](#mage-flow-mage_flow)), `qwen_image`([Qwen-Image](#qwen-image-qwen_image)), `ideogram4`([Ideogram 4](#ideogram-4-ideogram4)), `ming_image`([Ming-Image](#ming-image-ming_image)), `llada_image`([LLaDA-Image](#llada-image-llada_image)), `moss_image`([MOSS-Image](#moss-image-moss_image)). 이미지 생성 에픽(`lablup/mlxcel#2348`)의 각 모델은 자신의 transformer와 텍스트 conditioner, 그리고 패밀리 표에 한 행을 추가합니다. probe가 인식하지만 `FAMILIES`에 없는 체크포인트는 `image generation family <family> is not supported by this build`로 실패하며, `mlxcel-server --image-model`도 설계상 시작 시점에 실패합니다([서버](#서버) 참고).
 
 | 패밀리 | 체크포인트 | 작업 | 기본 step / guidance |
 |--------|-----------|------|---------------------|
 | `flux2` | FLUX.2 Klein 4B, 9B, base-4B, base-9B, 9b-kv(Diffusers 트리)와 mlx-community 4-bit 변환본 | generate, edit(참조 이미지) | distilled 4 / 1.0, base 50 / 4.0 |
+| `flux3` | `black-forest-labs/flux-3-image-klein`, `-klein-base`(BFL 패키지, bf16; gated) | 생성, 편집(참조 이미지 1~10개), 레이아웃 박스 | Klein 16 / 1.0(flow map); base 50 / 3.5 |
 | `z_image` | Tongyi-MAI Z-Image-Turbo, Z-Image(원본 Diffusers 트리 또는 mlx-vlm 변환본) | 생성, 편집(img2img) | Turbo 8 / 0, base 50 / 4 |
 | `bonsai` | Prism Bonsai ternary 2-bit FLUX.2 Klein 4B(`prism-ml/bonsai-image-ternary-4B-mlx-2bit`) | 생성 | 4 / 1.0 |
 | `ernie_image` | Baidu ERNIE-Image-Turbo, ERNIE-Image(원본 Diffusers 트리) | 생성, 편집(SDEdit img2img) | Turbo 8 / 1.0(edit 8 / 3.0), base 50 / 4.0 |
@@ -21,12 +22,13 @@ mlxcel은 `mlxcel generate-image`와 OpenAI 호환 서버 라우트 `POST /v1/im
 
 `mlxcel::imagegen::detect_image_family(path)`는 작은 JSON 파일들로부터 체크포인트 디렉터리를 분류하며, 가중치는 읽지 않습니다. 이는 `Blaizzy/mlx-vlm`(`mlx_vlm/generate/image.py`)의 `_local_image_model_types`를 포팅한 것입니다. 순서대로 다음을 읽습니다.
 
+0. FLUX.3 패키지의 루트 `config.json`: BFL의 레이아웃에는 `model_type`이 없으므로, `model`이 `flux-3-image`로 시작하고 `in_channels`에 `image`, `image_cond`, `text`가 나열된 `dit` 블록(upstream `is_flux3_config`)은 다른 규칙이 실행되기 전에 `flux3`으로 판정됩니다. 이 패키지의 Diffusers `vae/config.json`은 `AutoencoderKLFlux2`를 선언하는데, 아래의 클래스 이름 스캔은 이를 `flux2`로 판단하기 때문입니다.
 1. `manifest.json`: `transformer-packed-mflux/diffusion_pytorch_model.safetensors`, `text_encoder-mlx-4bit/model.safetensors`, `tokenizer/tokenizer.json`을 나열한 manifest는 `bonsai`입니다. Bonsai는 `Flux2KleinPipeline` `model_index.json`을 제공하는데 클래스 이름 스캔은 이를 `flux2`로 판단하므로 이것을 가장 먼저 확인합니다.
 2. `model_index.json`과 `config.json`: `model_type`, `_class_name`, 그리고 `transformer`, `vae`, `scheduler`, `text_encoder` 컴포넌트의 클래스 이름.
 3. transformer `weight_map`(`transformer/model.safetensors.index.json`, 없으면 `transformer/diffusion_pytorch_model.safetensors.index.json`)을 마커 키 집합과 대조합니다. `z_image` transformer는 `mllm/config.json`이 있으면 `ming_image`입니다.
 4. 각 `<dir>/config.json`.
 
-`IMAGE_FAMILIES`의 패밀리를 지명하는 첫 번째 후보가 선택됩니다(`bonsai`, `flux2`, `z_image`, `ming_image`, `ernie_image`, `qwen_image`, `mage_flow`, `ideogram4`, `llada_image`). 후보는 위 순서로 나오므로, `model_index.json`의 `Ideogram4Pipeline`이 `vae/config.json`의 FLUX.2 VAE 클래스보다 우선합니다. 존재하지 않거나, 디렉터리가 아니거나, 이미지 메타데이터가 없는 경로는 `None`을 반환하며, 파싱할 수 없는 JSON은 건너뜁니다.
+`IMAGE_FAMILIES`의 패밀리를 지명하는 첫 번째 후보가 선택됩니다(`bonsai`, `flux2`, `flux3`, `z_image`, `ming_image`, `ernie_image`, `qwen_image`, `mage_flow`, `ideogram4`, `llada_image`). 후보는 위 순서로 나오므로, `model_index.json`의 `Ideogram4Pipeline`이 `vae/config.json`의 FLUX.2 VAE 클래스보다 우선합니다. 존재하지 않거나, 디렉터리가 아니거나, 이미지 메타데이터가 없는 경로는 `None`을 반환하며, 파싱할 수 없는 JSON은 건너뜁니다.
 
 이미지 체크포인트에 대한 `mlxcel generate`와 `mlxcel serve -m`은 `model_type not found`나 단순한 `config.json` 누락 오류 대신 `image generation checkpoint (<family>): use mlxcel generate-image`로 실패합니다. 이 hook은 `src/models/detection.rs`에 있으며 디렉터리에 최상위 `model_type`이 없을 때만 동작하므로, 텍스트 체크포인트에는 영향이 없습니다.
 
@@ -584,6 +586,67 @@ MLX_ENABLE_TF32=0 MLXCEL_LLADA_IMAGE_ORACLE_DIR=<oracle --out> \
 ### MOSS-Image 검증
 
 참조 구현에 대한 수치 일치는 측정되지 않았으며, 이 모듈에는 체크포인트로 게이트된 테스트가 아직 없습니다. 기여자는 M4에서 `mlxcel-server --image-model`을 통해 `VisualInference/MOSS-Image-SFT-MLX-compact`를 end to end로 렌더링했습니다(512x512, 12 steps, CFG 3.0에서 읽을 수 있는 프롬프트 텍스트가 렌더링됨). 같은 체크포인트는 ROCm(gfx1151, `mlxcel generate-image`, 512x512, 12 steps, CFG 3.0, 로드 포함 약 2분)에서도 렌더링됩니다. 같은 시드에서 batch-norm 역정규화 수정 이전의 decode는 색이 바랜 이미지(픽셀 std 37.6)를 냈고, 수정된 decode는 프롬프트 텍스트의 철자가 올바른 전체 대비(픽셀 std 64.4)를 냅니다. 단위 테스트는 스케줄, probe, chat template, RoPE 테이블, 그리고 모양이 잘못되었거나 맞지 않는 체크포인트를 어떤 MLX 연산이 실행되기 전에 오류로 바꾸는 로드 시점 가중치 shape 검사를 다룹니다.
+
+## FLUX.3 Image Klein (`flux3`)
+
+`mlx_vlm/models/flux3`(`Blaizzy/mlx-vlm#2537`; mlx-vlm git e8035ae 기준으로 확인)의 포트이며 `src/imagegen/flux3/`에 있습니다. mlx-vlm은 Black Forest Labs의 Apache-2.0 참조 코드를 출처로 밝히고 있습니다. 가중치는 FLUX Kommunity License를 따르며 저장소는 gated이므로, Hub에서 약관에 동의한 뒤 토큰으로 다운로드하십시오.
+
+| 체크포인트 | Variant | Steps | Guidance | 비고 |
+|------------|---------|-------|----------|-------|
+| `black-forest-labs/flux-3-image-klein` | `flux3-klein` | 16 | 1.0 | 증류된 flow map: 각 step이 목표 시간도 함께 임베딩하며 guidance는 1이어야 합니다. |
+| `black-forest-labs/flux-3-image-klein-base` | `flux3-klein-base` | 50 | 3.5 | guidance가 1이 아니면 빈 프롬프트(또는 `--negative-prompt`)로 두 번째 pass를 실행하고 `uncond + g * (cond - uncond)`로 혼합합니다. |
+
+각 저장소는 Diffusers `transformer/` 사본과 CUDA 전용 `variants/`도 포함하므로 약 43 GB입니다. mlxcel은 루트 패키지만 읽습니다: `config.json`, `model.safetensors`(11.1 GB, bf16), `ae.safetensors`(0.34 GB), `text_encoder/`(8.9 GB)로 약 20.4 GB입니다.
+
+```bash
+hf download black-forest-labs/flux-3-image-klein --local-dir models/flux-3-image-klein \
+  --include config.json manifest.json model.safetensors ae.safetensors 'text_encoder/*'
+mlxcel generate-image -m models/flux-3-image-klein \
+  -p "A studio photograph of a red ceramic teapot" --size 512x512 --seed 42 -o teapot.png
+mlxcel generate-image -m models/flux-3-image-klein --task edit --image teapot.png \
+  -p "Make the teapot cobalt blue" --seed 42 -o blue.png
+```
+
+파일이 없으면 로드 시 누락된 모든 경로를 나열하며 실패하고, 깊이나 너비가 `text_encoder.layers` 및 `dit.in_channels.text`와 맞지 않는 `text_encoder/config.json`도 마찬가지입니다. transformer가 로드될 때(첫 요청 시) 모든 텐서의 shape를 `config.json`과 대조하므로, 맞지 않는 패키지는 matmul 내부가 아니라 해당 텐서 이름과 함께 실패합니다.
+
+- **아키텍처.** 세 개의 독립적인 초기 스트림(`image`, 참조 이미지용 `image_cond`, `text`)이 각각 자체 modulation과 RoPE를 가진 5개 블록을 거친 뒤, 각 토큰이 자신의 모드에 해당하는 modulation을 받는 28개의 joint single-stream 블록이 이어집니다. 모든 블록은 affine이 없는 layer norm을 modulate하고, QK RMS norm과 interleaved RoPE를 f32에서 함께 적용(bf16으로 한 번 반올림)하며, attention과 병렬 SwiGLU를 하나의 gate 뒤에서 더합니다. FLUX.2의 4축 RoPE, time embedding, text id를 재사용하며, time은 bf16으로 유지되고 `1000 * t`는 BFL과 같이 주파수와 만나기 전에 bf16으로 반올림됩니다.
+- **Conditioner.** `text_encoder/`의 Qwen3-VL-4B 텍스트 백본(vision tower 생략, 32번 이후 레이어는 로드하지 않음)을 bf16으로 사용합니다. 프롬프트는 generation prompt를 포함한 chat template을 거친 하나의 user turn이며, 80 token의 배수가 되도록 오른쪽에 패딩하고 4096에서 자릅니다(`max_tokens`는 그 값으로 제한됨). 실제 token은 위치 `0..n`에 놓이고 모든 패딩 token은 위치 1에 놓이며, 레이어 4, 8, ..., 32 이후의 hidden state를 연결해 `[1, T, 20480]`을 만듭니다. encoder는 프롬프트마다 내려지고 프롬프트 4개가 캐시되며, transformer와 VAE는 첫 요청에서 로드되어 상주합니다.
+- **Sampler.** `t = linspace(1, 0, steps + 1)`을 `alpha * t / (1 + (alpha - 1) * t)`(`alpha` 6.93)로 매핑하고, bf16 transformer 위에서 f32 Euler step을 수행하며, 초기 노이즈는 `normal((n, H/16 * W/16, 128), key(seed))`를 bf16으로 반올림한 값입니다.
+- **VAE.** `ae.safetensors`는 BFL의 텐서 이름을 쓰는 FLUX.2 autoencoder이며, 이름 맵(decoder 레벨 재번호, 1x1 attention 커널을 linear 가중치로)을 통해 공유 `Flux2Vae`로 로드되어 f32로 실행됩니다. encode와 decode는 패키지의 Diffusers `vae/` 사본과 동일하며(Parity 참고), 해당 사본은 읽지 않습니다. 출력 픽셀은 `((clip(x, -1, 1) + 1) * 127.5)`를 `uint8`로 잘라낸 값입니다.
+- **크기.** 너비와 높이는 `64..=4096` 범위의 16의 배수입니다.
+- **편집.** 참조 이미지는 1~10개입니다. 단일 참조는 4 MP와 변당 4096 px 이내에서 종횡비를 유지하고, 줄여야 하면 Lanczos로 리사이즈하며, 16의 배수가 되도록 reflect-pad(17 px 미만은 symmetric)합니다. 여러 참조는 각각 1 MP로 제한되고 16의 배수로 center-crop됩니다. 각 참조는 자체 RoPE 레이어(`-1 - index`)에서 `image_cond` 스트림으로 VAE 인코딩됩니다. 크기를 지정하지 않으면 출력은 첫 번째 참조의 패딩된 크기를 따르고, 단일 패딩 참조는 원래 영역으로 다시 crop되며, 여러 참조는 첫 번째 참조의 1 MP 크기를 따릅니다. CLI와 서버는 모델이 요청을 보기 전에 누락된 크기를 첫 번째 참조로 채우므로, 이 기본값과 같은 명시적 크기도 동일하게 처리됩니다. 리사이즈는 PIL이 아니라 `image` crate의 Lanczos3 필터를 사용하므로, 줄여야 하는 참조는 upstream과 보간 반올림만큼 차이가 납니다. 편집은 이미지당 한 번, 시드 `seed + i`로 실행됩니다.
+- **배치.** 생성은 배치 `n`의 단일 노이즈 텐서에서 `n`개 이미지를 뽑고, [FLUX.2](#batched-seeds)와 같이 각각의 `seed`를 보고합니다.
+- **레이아웃 박스.** `0..1` 범위의 `boxes: [{"id", "desc", "bbox": [top, left, bottom, right]}]`(편집에서는 `from`과 함께 `src_bbox` / `tgt_bbox`)는 `0..1000` 캔버스로 매핑되어, 공백 하나와 Python의 `json.dumps(..., ensure_ascii=False)`와 같은 방식으로 쓴 JSON이 프롬프트에 덧붙습니다. 박스가 프롬프트를 바꾼 경우 응답의 `revised_prompt`는 실제로 인코딩된 프롬프트입니다.
+- **프롬프트 확장.** upstream은 기본적으로 모든 프롬프트를 `flux-3-image-klein-pup` VLM으로 다시 씁니다. 이는 구현되지 않았습니다. `upsample_prompt: true`나 `prompt_expansion_model`은 그 사실을 알리는 400이며, 모든 실행은 upstream의 `upsample_prompt=False` 경로이므로 상세한 캡션을 전달하십시오.
+- **`--gen-kwargs` / `extra`.** `max_sequence_length`(1~4096), `boxes`, `upsample_prompt`(`false`만 가능), 그리고 지정 시 `n`과 같아야 하는 `num_images`.
+
+### FLUX.3 parity
+
+upstream mlx-vlm git e8035ae, mlx 0.32.5, CUDA, NVIDIA GB10, `MLX_ENABLE_TF32=0`, 양쪽 모두 `upsample_prompt=False`, `black-forest-labs/flux-3-image-klein` 패키지 revision `3b767ff9` 기준입니다. `tests/fixtures/flux3/generate_flux3_oracle.py`가 upstream oracle을 생성하며(큰 파일은 커밋되지 않음), `src/imagegen/flux3/parity_tests.rs`의 `#[ignore]` 테스트는 oracle을 `MLXCEL_FLUX3_ORACLE_DIR`에서, 패키지를 `MLXCEL_TEST_FLUX3_DIR`(기본값 `models/flux-3-image-klein`)에서 읽고 둘 중 하나라도 없으면 건너뜁니다.
+
+```bash
+PYTHONPATH=<mlx-vlm checkout> python tests/fixtures/flux3/generate_flux3_oracle.py \
+  models/flux-3-image-klein /tmp/flux3-oracle
+MLXCEL_FLUX3_ORACLE_DIR=/tmp/flux3-oracle MLX_ENABLE_TF32=0 \
+  cargo test --profile test-fast --features cuda --lib imagegen::flux3::parity_tests \
+  -- --ignored --test-threads=1 --nocapture
+```
+
+| 검사 | 결과 |
+|-------|--------|
+| Token id와 mask(teapot, edit, 빈 프롬프트, 각 80 token) | 동일 |
+| 초기 노이즈, 512x512, seed 42 | 비트 단위 동일(131,072개 값) |
+| teapot 프롬프트의 텍스트 feature | 상대 RMS 2.09e-3 |
+| upstream의 텍스트 feature에서의 step-0 velocity | 상대 RMS 5.74e-3 |
+| 이름 맵을 거친 `ae.safetensors` 대 패키지의 Diffusers `vae/` | 텐서 250개 중 250개 동일; encode와 decode 동일 |
+| 인코딩된 편집 참조(bf16 token 대 upstream의 f32 encoder 출력) | 상대 RMS 1.66e-3 |
+| Klein 512x512 생성, 16 steps, seed 42, upstream의 텍스트 feature | 51.41 dB |
+| Klein 512x512, upstream의 teapot 편집 "Make the teapot cobalt blue", seed 42, upstream의 텍스트 feature | 57.60 dB |
+| Klein 512x512 생성 end to end, mlxcel의 텍스트 feature | 47.73 dB |
+
+나머지는 단위 테스트가 upstream 자체 코드가 만든 값(`tests/fixtures/flux3/generate_flux3_unit_fixtures.py`)과 대조해 검사합니다: 텍스트만, 텍스트와 참조 하나, flow-map이 아닌 config에서 upstream의 2e-6 이내인 f32의 초기 블록 2개·single 블록 2개 랜덤 transformer, `timesteps(16, 6.93)`, seed-42 노이즈 앞부분, 그리고 `prepare_reference`의 크기, crop, 패딩된 바이트.
+
+base 모델(`flux-3-image-klein-base`, 50 steps, guidance 3.5)은 upstream과 대조 실행하지 않았습니다. 이 수치를 만든 계정에는 해당 저장소가 아직 gated 상태였기 때문입니다. flow-map embedding이 없는 transformer 경로만 tiny-model 단위 테스트로 다루며, CFG pass는 실제 가중치로 실행된 적이 없습니다.
 
 ## 검증
 

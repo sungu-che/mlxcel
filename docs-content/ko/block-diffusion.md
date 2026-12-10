@@ -50,11 +50,13 @@ DiffusionGemma는 반복적인 denoising을 통해 token의 *캔버스(canvas)*�
 |------|---------|-------|
 | `--max-denoising-steps N` | 체크포인트 `generation_config` (일반적으로 48) | 캔버스 블록당 최대 denoising 반복 횟수. 값을 낮추면 품질을 희생하는 대신 속도를 얻습니다. |
 | `--diffusion-sampler entropy-bound\|confidence-threshold` | `entropy-bound` | step별 token 수락 전략. 위를 참고하십시오. |
-| `--diffusion-threshold FLOAT` | `0.9` | `confidence-threshold` sampler의 신뢰도 임계값. |
+| `--diffusion-threshold FLOAT` | `0.9` | `confidence-threshold` sampler의 신뢰도 임계값. Nemotron-Labs-Diffusion은 0.9보다 먼저 체크포인트의 `default_diffusion_threshold`를 따릅니다. |
 | `--diffusion-min-canvas-length N` | `64` | 생성 꼬리 부분의 가장 짧은 캔버스. 아주 작은 마지막 블록을 방지합니다. |
 | `--diffusion-max-canvas-length N` | 모델 `canvas_length` (일반적으로 256) | 블록당 캔버스 길이의 상한. |
 | `--diffusion-full-canvas` | off | 블록마다 항상 모델의 전체 `canvas_length`를 할당합니다. |
 | `--seed N` | 설정 안 함 (비결정적) | MLX의 전역 RNG를 시드하며, 이는 캔버스 초기화도 제어합니다. 동일한 시드와 temperature 0으로 두 번 실행하면 동일한 출력이 생성됩니다. |
+| `--generation-mode ar\|diffusion\|linear_speculative` | 체크포인트 `default_generation_mode` (없으면 `ar`) | Nemotron-Labs-Diffusion 전용. [아래](#nemotron-labs-diffusion)를 참고하십시오. 다른 모델은 `diffusion`과 `linear_speculative`를 거부합니다. |
+| `--diffusion-transfer-sampler NAME`, `--diffusion-min-threshold FLOAT`, `--diffusion-scaling-factor FLOAT`, `--diffusion-num-to-transfer N`, `--diffusion-max-transfer-per-step N`, `--ar-weight FLOAT` | 체크포인트, 그다음 참조 구현 기본값 | Nemotron-Labs-Diffusion block diffusion 전용. [Samplers](#samplers)를 참고하십시오. |
 
 ## 처리량
 
@@ -110,6 +112,7 @@ Diffusion 모델에 영향을 주는 serve 수준 플래그:
 | `--diffusion-sampler entropy-bound\|confidence-threshold` | `entropy-bound` | step별 token 수락 전략. |
 | `--diffusion-threshold FLOAT` | `0.9` | 신뢰도 임계값. 시작 시 `[0, 1]` 범위로 검증됩니다. |
 | `--max-denoising-steps N` | 체크포인트 기본값 (일반적으로 48) | 캔버스 블록당 최대 denoising 반복 횟수. |
+| `--generation-mode`, `--diffusion-transfer-sampler`, `--diffusion-min-threshold`, `--diffusion-scaling-factor`, `--diffusion-num-to-transfer`, `--diffusion-max-transfer-per-step`, `--ar-weight` | 체크포인트, 그다음 참조 구현 기본값 | Nemotron-Labs-Diffusion 전용. [서버 섹션](#server)을 참고하십시오. |
 | `--diffusing-interval N` | `1` | N번 denoising step마다 잠정(provisional) 스냅샷을 출력합니다(양의 정수만 허용). |
 
 두 OpenAI 엔드포인트 모두에서 `max_denoising_steps`(양의 정수), `diffusion_sampler`,
@@ -141,6 +144,112 @@ reasoning과 답변 사이에서 텍스트를 줄이거나 이동시킬 수 있�
 ## 남은 제한 사항
 
 - **Tensor parallelism**: TP 플래너에는 이 패밀리를 위한 자리 표시자(placeholder) 분기가 있습니다.
+
+## Nemotron-Labs-Diffusion
+
+`nvidia/Nemotron-Labs-Diffusion-3B`(`model_type: nemotron_labs_diffusion`)는 left-to-right, block-diffusion, self-speculative 디코딩을 위해 학습되었으며, 체크포인트의 기본값은 첫 번째입니다. encoder는 Ministral 3 decoder 스택이므로 mlxcel은 이를 그렇게 로드하고 기본 모드를 일반 엔진으로 실행합니다. `mlxcel generate`, `mlxcel run`, `mlxcel chat`, `mlxcel-server`는 이를 autoregressive 방식으로 디코딩하며, 서버는 다른 텍스트 모델처럼 배치 처리합니다.
+
+`--generation-mode`는 `generate` 실행 또는 서버 전체에 대해 세 가지 모드 중 하나를 선택합니다. 지정하지 않으면 체크포인트의 `default_generation_mode`가 적용됩니다.
+
+| 모드 | 실행되는 것 |
+|------|-----------|
+| `ar` | 일반 엔진. 서버에서 배치 처리됩니다. |
+| `diffusion` | Block diffusion. mlx-vlm의 `generate_blocks` 포트. |
+| `linear_speculative` | Self-speculative 디코딩. mlx-vlm의 `linear_spec_generate` 포트. |
+
+### Block diffusion
+
+`--generation-mode diffusion`은 `mlx_vlm.generate`가 사용하는 설정으로 실행됩니다.
+
+1. 프롬프트를 causal하게 prefill하고 head가 다음 token을 고릅니다.
+2. 32개 위치의 각 블록은 그 token과 뒤따르는 `mask_token_id`로 구성됩니다(마지막 블록은 남은 `--max-tokens`로 잘림). 최대 `--max-denoising-steps` step(기본값: 체크포인트의 `default_diffusion_steps`, 32)을 블록 길이로 클램프하여, 블록을 캐시된 prefix에 대해 양방향으로 실행하고, 아직 마스크된 위치를 점수화한 뒤 sampler가 유지하는 위치를 공개합니다. 가장 신뢰도 높은 위치는 항상 포함됩니다. 마지막 step은 나머지를 모두 공개합니다.
+3. 블록은 KV 캐시에 추가되고 head가 다음 블록을 여는 token을 고릅니다.
+4. 첫 `<|im_end|>`를 포함하는 블록 이후, 또는 `--max-tokens`에서 생성이 멈춥니다.
+
+확률과 모든 sampler 비교는 참조 구현과 같이 logits의 dtype으로 유지되므로, bf16 체크포인트에서 임계값은 `bf16(0.9) = 0.8984375`입니다. `--temp`, `--top-k`, `--top-p`는 참조 구현과 같이 필터링된 logits 기준 확률로 샘플링되는 각 위치에 적용되며, 다른 샘플링 플래그, `--diffusion-sampler`, 캔버스 길이 플래그는 이 모드에 적용되지 않습니다.
+
+`--diffusion-threshold`의 기본값은 체크포인트의 `default_diffusion_threshold`입니다. 키가 없으면 0.9이고, 명시적 `null`이면 0.95입니다(이 경우 참조 구현은 임계값을 전달하지 않고 자체 기본값으로 떨어집니다).
+
+### Samplers
+
+`--diffusion-transfer-sampler NAME`은 공개 규칙을 선택합니다(기본값: 체크포인트의 `default_diffusion_sampler`, 없으면 `native`). 각 step은 마스크된 위치를 신뢰도 `c`의 내림차순으로 정렬하며, rank `k`는 0부터 세고 신뢰도가 같으면 블록 내 위치 순으로 순위를 매깁니다. rank 0은 항상 공개됩니다.
+
+| Sampler | 별칭 | rank `k`를 공개하는 조건 |
+|---------|---------|-----------------------|
+| `native` | `hf`, `upstream`, `confidence_threshold`, `threshold` | `c >= threshold` |
+| `fixed` | | `k < limit` 그리고 `c >= threshold` |
+| `confidence_threshold_ref` | `threshold_ref`, `ref` | `k`까지의 모든 rank가 `c >= threshold` 그리고 `c >= pos_thr`이며, `k < limit` |
+| `confidence_threshold_bound` | `optimized`, `threshold_bound`, `bound` | `c >= threshold`, 또는 `c >= min_threshold` 그리고 `c >= pos_thr`; 그리고 step별 상한이 설정된 경우에만 `k < limit` |
+| `cumulative_error` | `cumulative` | `k`까지의 신뢰도 곱이 `threshold` 이상이며, `k < limit` |
+
+`pos_thr`는 `1 - factor / (k + 2)`입니다. `limit`은 마스크된 위치의 수이며, `fixed`에서는 `--diffusion-num-to-transfer`, `--diffusion-max-transfer-per-step`이 설정된 경우 그 값 이하입니다. `default`는 체크포인트의 sampler를 가리킵니다.
+
+| 플래그 | 기본값 | 적용 대상 |
+|------|---------|------------|
+| `--diffusion-min-threshold FLOAT` | 체크포인트 `default_diffusion_min_threshold`, 없으면 0.45 | `confidence_threshold_bound` |
+| `--diffusion-scaling-factor FLOAT` | `confidence_threshold_bound`는 체크포인트 `default_diffusion_sampling_scaling_factor`(2.0), 그 외 1.0 | `pos_thr`를 쓰는 두 sampler; 0보다 큰 유한한 수(시작 시 검사) |
+| `--diffusion-num-to-transfer N` | 1 | `fixed` |
+| `--diffusion-max-transfer-per-step N` | 없음 | `native`를 제외한 모든 sampler; `[1, 32]`로 클램프 |
+| `--ar-weight FLOAT` | 0 | 모든 sampler |
+
+`native`는 모든 forward를 참조 구현의 f32 eager attention(f32 score와 softmax, value 곱 전에 가중치를 activation dtype으로 되돌림)으로 실행하며, 참조 구현도 이 sampler에 대해서만 그렇게 합니다. 다른 sampler는 activation dtype의 MLX scaled-dot-product attention을 사용합니다.
+
+Prefill은 메모리를 제한하기 위해 청크로 나뉩니다. `native`의 eager attention은 forward당 512 token, 다른 sampler와 self-speculative 디코딩은 2048 token입니다. 2048 token 이하의 프롬프트(모든 parity 테스트 프롬프트)는 여전히 한 번에 실행됩니다.
+
+`confidence_threshold_bound`는 0.9 미만의 많은 위치를 공개하므로(처음 세 rank의 위치 임계값은 최대 0.5) `native`보다 훨씬 적은 step이 필요합니다. 검증 프롬프트 세 개에서 `native`의 50, 50, 56 대비 31, 27, 18 step입니다.
+
+`--ar-weight w`(0~1)는 denoising step마다 causal forward를 한 번 추가하고 `(1 - w) * h + w * shift(h_causal)`로 점수화합니다. causal hidden state를 한 위치 오른쪽으로 옮긴 값이며, 첫 token은 양방향 상태를 유지합니다. 0이면 추가 forward가 실행되지 않습니다.
+
+여섯 플래그는 `diffusion` 모드에서만 적용됩니다. `ar`와 `linear_speculative`, 그리고 다른 모든 모델 패밀리는 로드 전에 이를 거부합니다.
+
+### Self-speculative decoding
+
+`--generation-mode linear_speculative`는 한 번의 forward로 여러 token을 draft하고 또 한 번의 forward로 검증합니다.
+
+1. 프롬프트를 causal하게 prefill하고 head가 첫 token을 고릅니다.
+2. 최대 8개 위치의 window(마지막으로 수락된 token과 뒤따르는 mask token)를, 모든 `o_proj`에 체크포인트의 `linear_spec_lora` adapter를 더한 상태로 양방향 실행합니다. 그 head가 window를 채웁니다.
+3. adapter 없는 causal forward가 draft된 window를 읽습니다. 라운드는 causal head의 첫 token과, 이를 재현한 선행 draft token마다 하나씩을 더 수락합니다. KV 캐시는 수락된 위치까지 다시 잘라냅니다.
+4. window는 라운드가 완전히 수락되면 두 배(최대 32)가 되고, 절반 이하만 수락되면 절반(최소 8)이 됩니다.
+
+출력되는 모든 token은 causal head 자신의 선택이므로, `--temp 0`에서 출력은 부동소수점 반올림 오차를 제외하면 autoregressive 출력과 같습니다. `--temp`가 0보다 크면 참조 구현과 같이 라운드가 두 개의 독립 샘플을 비교하므로 출력 분포는 autoregressive와 정확히 같지 않습니다.
+
+adapter는 체크포인트 디렉터리의 `linear_spec_lora/adapter_model.safetensors`입니다(PEFT LoRA, `r = 128`, `lora_alpha = 512`, 대상 `o_proj`). 첫 self-speculative 생성에서 로드되며(`linear_speculative` 서버는 시작 시 로드하고 없거나 유효하지 않으면 시작을 거부함) 가중치에 병합되지 않습니다. adapter가 없으면 기대 경로를 알리는 오류가 발생하며, 참조 구현은 대신 adapter 없이 draft합니다. `--profile`은 라운드 수, draft와 verify forward, 라운드당 평균 수락 token 수를 출력합니다.
+
+### Server
+
+`mlxcel serve --generation-mode diffusion`(또는 `linear_speculative`, `mlxcel-server`에서도 가능)은 모든 요청에 대해 체크포인트를 그 모드로 서빙합니다. 모드는 시작 시 고정되며 요청별 모드 필드는 없습니다. 플래그가 없으면 체크포인트의 `default_generation_mode`가 적용되고, `ar`는 배치 스케줄러를 유지합니다.
+
+모델이 소유하는 두 모드에서는 요청이 DiffusionGemma 및 LLaDA-2 MoE와 같은 단일 스트림 루프에서 도착 순서대로 한 번에 하나씩 처리됩니다. `--max-queue-depth`가 적용되며 큐가 가득 차면 표준 overloaded 응답을 반환합니다. 취소된 요청은 한 번의 denoising step 또는 한 번의 self-speculative 라운드 이내에 중단됩니다.
+
+- 두 OpenAI 엔드포인트 모두에서 요청별로 `max_denoising_steps`와 `diffusion_threshold`는 serve 플래그를 재정의하고, serve 플래그는 체크포인트 기본값을 재정의합니다. `temperature`, `top_k`, `top_p`, `seed`, `max_tokens`, `stop_token_ids`가 적용됩니다.
+- 위의 여섯 sampler 플래그는 serve 수준이며 모든 요청에 적용됩니다.
+- `diffusion_sampler`는 DiffusionGemma의 sampler 이름이므로 무시됩니다. `diffusing: true`도 무시되며, 확정된 token은 append-only로 스트리밍됩니다.
+- 이미지, 오디오, 비디오 입력이 있는 요청은 거부됩니다. 이 모델은 텍스트 전용입니다.
+
+시작 시 다른 모델 패밀리, tensor 또는 pipeline parallelism, draft 모델, 비하이브리드 `--node-role`에 대한 `ar`가 아닌 모드는 거부됩니다. `--no-batch`와 함께 쓰는 `--generation-mode` 및 sampler 플래그도 거부됩니다. 레거시 순차 worker는 엔진 기본값으로 체크포인트를 자체 기본 모드로 서빙하며 이를 읽지 않기 때문입니다.
+
+### `run`과 `chat`
+
+`mlxcel run <model> -p "..." --generation-mode diffusion`(또는 `linear_speculative`, 혹은 아무 sampler 플래그)은 `generate` 경로를 탑니다. 대화형 REPL(`-p` 없는 `mlxcel run`)은 시작 시 모드가 고정되는 in-process 서버를 통해 채팅하므로 이를 거부합니다.
+
+지원되지 않음: 요청별 모드 또는 sampler 필드, 이 패밀리의 캔버스 미리보기(`diffusing`), 참조 구현의 `threshold=None` step 스케줄과 청크 head 점수화, tensor 또는 pipeline parallelism.
+
+```
+mlxcel generate -m nvidia/Nemotron-Labs-Diffusion-3B \
+  -p "Explain why the sky is blue in two sentences." \
+  --max-tokens 96 --temp 0 --generation-mode diffusion
+
+mlxcel generate -m nvidia/Nemotron-Labs-Diffusion-3B \
+  -p "Explain why the sky is blue in two sentences." \
+  --max-tokens 96 --temp 0 --generation-mode diffusion \
+  --diffusion-transfer-sampler confidence_threshold_bound
+
+mlxcel generate -m nvidia/Nemotron-Labs-Diffusion-3B \
+  -p "Explain why the sky is blue in two sentences." \
+  --max-tokens 96 --temp 0 --generation-mode linear_speculative --profile
+
+mlxcel serve -m nvidia/Nemotron-Labs-Diffusion-3B --generation-mode diffusion
+```
 
 ## 사용 예시
 

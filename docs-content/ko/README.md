@@ -44,6 +44,7 @@ MkDocs 페이지가 추가되더라도 독립적인 Markdown 파일로 읽을 �
 29. `macos-memory.md` - macOS 메모리 가드레일: 현재 사용 가능한 메모리와 예약량, 풋프린트 메트릭, 선택적 가중치 배선(weight wiring), 단계적 확장, soak 절차.
 30. `decisions.md` - 타입이 지정된 decisions API(`POST /v1/decisions`, `--decision-model`, `mlxcel decide`): 요청 스키마, 정확한 메시지를 가진 여덟 가지 검증 규칙, 응답 형태, 오류 코드, decision 모델이 등록되는 방식.
 31. `docker.md`와 `kubernetes.md`(한국어: `docker.ko.md`, `kubernetes.ko.md`) - CUDA 컨테이너 이미지와 Helm 차트: 태그, GPU 호스트 요구 사항, 볼륨과 커널 캐시 신뢰 규칙, 상태 확인(health), 종료, API 키, 라우터 모드, 메트릭, `oci://ghcr.io/lablup/charts/mlxcel`에서 차트 설치, 그리고 검증되지 않은 부분.
+32. `releasing.md` - 릴리스를 내는 메인테이너 체크리스트: `make bump-version`, recipes registry 스냅샷, changelog 섹션, 갱신할 릴리스 포인터, 주석 태그와 draft GitHub 릴리스, 그리고 draft를 게시하면 `release.yml`이 시작하는 작업.
 
 ## mlxcelverse 유지보수
 

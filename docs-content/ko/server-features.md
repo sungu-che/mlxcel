@@ -43,7 +43,7 @@ mlxcel-server -m mlx-community/Qwen3.5-0.8B-4bit \
 
 | 인터페이스 | 주요 라우트 | 참고 |
 | --- | --- | --- |
-| OpenAI | `/v1/chat/completions`, `/v1/completions`, `/v1/responses`, `/v1/responses/compact`, `/v1/embeddings`, `/v1/models` | Responses는 id로 조회(retrieve), 삭제(delete), 취소(cancel)와 대화 compaction(명시적으로, 또는 `context_management`를 통한 자동 방식)도 지원합니다. |
+| OpenAI | `/v1/chat/completions`, `/v1/completions`, `/v1/responses`, `/v1/responses/compact`, `/v1/embeddings`, `/v1/models` | Responses는 id로 조회(retrieve), 삭제(delete), 취소(cancel)와 대화 compaction(`/v1/responses/compact` 또는 Codex `compaction_trigger` 입력 항목을 통한 명시적 방식, 또는 컨텍스트 창보다 긴 히스토리를 최대 8회의 요약 패스로 접는 `context_management`를 통한 자동 방식)도 지원합니다. |
 | Anthropic | `/v1/messages`, `/v1/messages/count_tokens`, `/api/hello` | `/api/hello`는 Claude Code의 시작 프로브입니다(빈 200 응답, API 키로 보호됨). 로드된 채팅 템플릿과 공유 토큰 계산 경로를 사용합니다. Claude Code의 요청별 청구 스탬프(billing stamp)는 고정(pin)되어 프롬프트가 캐시된 접두사를 유지할 수 있습니다. [컨텍스트, 배치 및 캐싱](#컨텍스트-배치-및-캐싱)을 참조하십시오. |
 | Retrieval | `/v1/rerank`, `/v1/reranking` | Cohere/Jina 호환 리랭킹 인터페이스입니다. |
 | Audio | `/v1/audio/speech`, `/v1/audio/transcriptions`, `/v1/audio/translations` | Kokoro TTS, 오디오를 지원하는 채팅 모델, Whisper는 [`audio-api.md`](audio-api.md)에 설명되어 있습니다. |
