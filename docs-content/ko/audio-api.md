@@ -37,7 +37,7 @@
 mlxcel-server -m models/whisper-base
 ```
 
-네이티브 MLX 키 레이아웃과 HuggingFace `WhisperForConditionalGeneration` 레이아웃 모두 변환 없이 로드됩니다. 체크포인트 디렉터리에는 `config.json`, 하나 이상의 SafeTensors 가중치 파일, `tokenizer.json`이 있어야 합니다.
+네이티브 MLX 키 레이아웃과 HuggingFace `WhisperForConditionalGeneration` 레이아웃 모두 변환 없이 로드됩니다. 체크포인트 디렉터리에는 `config.json`, 하나 이상의 SafeTensors 가중치 파일, 그리고 토크나이저가 있어야 합니다. 토크나이저는 `tokenizer.json`이거나, 대신 MLX export가 함께 배포하는 openai/whisper rank 파일(`multilingual.tiktoken`, 영어 전용 모델은 `gpt2.tiktoken`)입니다. rank 파일은 `tokenizer.json`이 없을 때만 읽히며, 그 special token은 openai/whisper가 모델의 `n_vocab`에 맞춰 번호를 매기는 방식과 같게 매겨집니다.
 
 Whisper 체크포인트를 로드하면 오디오 슬롯만 점유합니다. 서버는 해당 프로세스에서 `/v1/chat/completions`나 생성 요청을 처리하지 않습니다. 채팅과 STT는 별도의 서버 인스턴스입니다.
 
@@ -45,7 +45,9 @@ Whisper 체크포인트를 로드하면 오디오 슬롯만 점유합니다. 서
 
 **긴 오디오.** 30초보다 긴 오디오는 연속된 30초 윈도우로 분할되며 각각 독립적으로 전사됩니다. 결과는 순서대로 이어 붙입니다. 단어 수준 타임스탬프, 세그먼트 수준 타임스탬프, VAD 기반 청킹은 후속 작업입니다.
 
-**현재 제한 사항.** 비양자화(fp16/f32) 체크포인트만 지원하며, 양자화된 Whisper 가중치는 아직 지원되지 않습니다. Greedy 디코딩만 지원하며, beam search는 후속 작업입니다.
+**양자화 체크포인트.** `config.json`에 `"quantization": {"group_size": 64, "bits": 4}`(또는 `8`)를 선언한 MLX affine export는 배포된 그대로 로드됩니다. 예: `mlx-community/whisper-tiny-4bit`, `mlx-community/whisper-large-v3-turbo-4bit`. `.scales` tensor가 함께 배포되는 모든 projection과 token 임베딩은 tied 출력 head를 포함해 양자화 matmul로 실행되며, convolution과 positional 테이블은 참조 로더와 마찬가지로 dense로 유지됩니다. 다른 양자화 모드는 로드 시 거부됩니다.
+
+**현재 제한 사항.** Greedy 디코딩만 지원하며, beam search는 후속 작업입니다. 가중치를 `weights.npz`로만 배포하거나 토크나이저 파일이 아예 없는 체크포인트(mlx-whisper는 Python 패키지에 번들된 rank 파일로 fallback합니다)는 로드되지 않습니다.
 
 ## Kokoro TTS 설정
 

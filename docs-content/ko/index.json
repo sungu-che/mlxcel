@@ -156,6 +156,11 @@
       "titleKo": "Python 클라이언트"
     },
     {
+      "name": "releasing.md",
+      "slug": "releasing",
+      "titleKo": "mlxcel 릴리스"
+    },
+    {
       "name": "request-memory-admission.md",
       "slug": "request-memory-admission",
       "titleKo": "Nemotron-H 요청 메모리 admission"

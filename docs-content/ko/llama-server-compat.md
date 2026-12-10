@@ -170,7 +170,9 @@ b10621의 `--embedding` / `--embeddings`, `--rerank` / `--reranking`, `--pooling
 
 #### 제한된 모드에서의 readiness
 
-`--embeddings` 또는 `--reranking`으로 시작한 서버에는 "로드"될 chat 워커가 없으므로, `/health`는 프로세스가 살아 있는 동안 `503 {"status": "loading model"}`로 응답했으며, 이는 어떤 컨테이너 probe 뒤에서도 해당 모드를 사용할 수 없게 만듭니다. 이 두 모드에서는 이제 `/health`가 대신 모드가 선택한 워커의 상태를 보고합니다. 이 변경은 의도적으로 플래그에만 한정됩니다. `-m`이 임베딩 체크포인트이지만 플래그 없이 시작된 서버는 여전히 chat provider에 대해 보고하므로, 현재 존재하는 어떤 것도 동작이 바뀌지 않습니다. queue-full 및 loading 본문 드리프트와 함께 그 더 넓은 경우는 `GET /health`의 manifest 항목에 기록되어 있으며 #1440에 속합니다.
+`--embeddings` 또는 `--reranking`으로 시작한 서버에는 "로드"될 chat 워커가 없으므로, `/health`는 프로세스가 살아 있는 동안 `503 {"status": "loading model"}`로 응답했으며, 이는 어떤 컨테이너 probe 뒤에서도 해당 모드를 사용할 수 없게 만듭니다. 이 두 모드에서는 이제 `/health`가 대신 모드가 선택한 워커의 상태를 보고합니다.
+
+`-m`이 임베딩 또는 reranker 체크포인트이지만 플래그 없이 시작된 서버도 같은 조건으로 준비 상태가 됩니다(#3799). 해당 워커가 로드되면 `200 {"status": "ok"}`로 응답하고, 그 전에는 loading 응답 본문을 유지합니다. 준비 상태와 `GET /v1/models`는 같은 검사(사이드 워커의 id가 서빙 id와 같음)를 사용하므로, chat 모델 옆의 `--embedding-model` 또는 `--reranker-model` 체크포인트가 chat 워커의 실패를 가리는 일은 없습니다. queue-full 및 loading 본문 드리프트는 `GET /health`의 manifest 항목에 계속 기록되어 있습니다.
 
 #### `/props`와 `/v1/models`의 확인된 capability
 
@@ -699,6 +701,8 @@ python3 scripts/compare_logit_traces.py ref.tsv none.tsv
 | `--cache-ram N` | `LLAMA_ARG_CACHE_RAM` | prompt cache의 바이트 예산이며, upstream의 `-1`(제한 없음)과 `0`(비활성화) sentinel을 갖는 MiB로 표기됩니다. `--prompt-cache-capacity-bytes`와 같은 설정이며 둘 다 주어지면 후자가 이깁니다. mlxcel의 미설정 기본값은 upstream의 8192에 대해 2048 MiB입니다. |
 | `--cont-batching` / `--no-cont-batching` | `LLAMA_ARG_CONT_BATCHING` | 비활성화하면 decode 폭을 하나의 시퀀스로 고정합니다(`--max-batch-size 1`). 이는 배치 스케줄러를 순차 워커로 대체하고 prompt cache와 speculative decoding까지 함께 없애는 mlxcel의 `--no-batch`가 아니라는 점이 의도적입니다. upstream의 `-nocb`는 슬롯을 유지하고 그것들이 인터리빙되지 않게 합니다. |
 | `--cache-reuse N` | `LLAMA_ARG_CACHE_REUSE` | upstream의 기본값인 `0`은 받아들여지고 효과가 없습니다. 양수 값은 시작을 거부합니다. |
+
+`--max-num-batched-tokens N`(env `MLXCEL_MAX_NUM_BATCHED_TOKENS`, #3670)은 mlxcel 고유이며 b10621에 대응하는 표기가 없으므로 별칭이 없습니다. 이름은 vLLM의 `max_num_batched_tokens`에서 따왔습니다. 각 step은 실행 중인 모든 sequence를 decode하고 남은 예산을 같은 step의 prefill에 씁니다. upstream에서 가장 가까운 옵션인 `-b/--batch-size`는 논리적 prefill 배치이며 이미 `--prefill-chunk-size`에 매핑되어 있고, 예산이 설정되면 step마다 각 프롬프트의 조각 크기를 제한합니다. [`CONTINUOUS_BATCHING.md`](CONTINUOUS_BATCHING.md#a-per-step-token-budget---max-num-batched-tokens)를 참고하십시오.
 
 요청별로, chat 형태의 라우트는 b10621의 `cache_prompt`를 적용합니다. `false`를 보내면 해당 요청의 캐시 컨텍스트가 보류되며, 이는 스케줄러가 prefix 조회와 되돌려 기증 모두를 위해 저장소에 도달하는 단일 핸들이므로, 요청은 cold로 prefill되고 다른 요청이 재사용할 수 있는 모든 항목을 건드리지 않은 채 둡니다. 이는 요청 루트에, 평탄화된 OpenAI-SDK `extra_body`를 통해, 또는 `extra_body` 안에 중첩되어 도착합니다. 네이티브 `/completion`도 이 필드를 선언하며 `false`를 같은 방식으로 처리합니다(위의 `--cache-prompt` 절 참고).
 

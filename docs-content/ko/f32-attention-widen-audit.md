@@ -33,7 +33,7 @@ git -C mlx-vlm grep -nF -e "queries.astype(mx.float32)" -e "keys.astype(mx.float
 | [mlx-vlm `paligemma/language.py`](https://github.com/Blaizzy/mlx-vlm/blob/main/mlx_vlm/models/paligemma/language.py) | queries와 keys, `model_type != "gemma"`일 때만 | 오버플로, 단 아래 참조 | 없음; 텍스트 attention은 `src/models/gemma.rs:181`과 `src/models/gemma2.rs:194` | widen 불필요, 측정됨 |
 | [mlx-vlm `minimax_m3_vl/language.py`](https://github.com/Blaizzy/mlx-vlm/blob/main/mlx_vlm/models/minimax_m3_vl/language.py) (사본 네 개) | indexer queries와 keys | 블록 선택 | `src/models/minimax_m3_indexer.rs:219`, widen 안 됨 | 미검증, 체크포인트 없음 |
 | [mlx-vlm `qwen4_exp/language.py`](https://github.com/Blaizzy/mlx-vlm/blob/main/mlx_vlm/models/qwen4_exp/language.py) | pooled keys와 query | 블록 선택 | 포트 없음 | 할 일 없음 |
-| [mlx-vlm `nemotron_labs_diffusion/language.py`](https://github.com/Blaizzy/mlx-vlm/blob/main/mlx_vlm/models/nemotron_labs_diffusion/language.py) | queries와 keys | 오버플로 | 포트 없음 | 할 일 없음 |
+| [mlx-vlm `nemotron_labs_diffusion/language.py`](https://github.com/Blaizzy/mlx-vlm/blob/main/mlx_vlm/models/nemotron_labs_diffusion/language.py) | queries와 keys | 오버플로 | 감사 시점에는 포트 없음. 이후 포팅됨: `native` block-diffusion sampler가 `src/models/nemotron_labs_diffusion/forward.rs`(`eager_attention`)에서 둘 다 widen하며, upstream도 해당 sampler에 대해서만 그렇게 함. 다른 sampler, self-speculative decoding, autoregressive 경로는 upstream과 같이 MLX의 SDPA를 사용 | 할 일 없음 |
 | [mlx-vlm `muse_glimmer/language.py`](https://github.com/Blaizzy/mlx-vlm/blob/main/mlx_vlm/models/muse_glimmer/language.py) | 이 가드가 아님 | 둘 다 아님 | 해당 없음 | 할 일 없음 |
 
 아래에서 언급하는 모든 체크포인트는 f16으로 배포되므로, 각각에 대해 65504 상한이 실제 쟁점입니다. 어느 것도 bf16이 아니며, bf16은 float32의 지수 범위를 가지므로 widen은 범위가 아니라 정밀도에 관한 논거가 됩니다.

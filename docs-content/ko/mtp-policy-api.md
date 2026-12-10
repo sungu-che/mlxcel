@@ -160,7 +160,7 @@ drafter가 없는 서버:
 }
 ```
 
-정책이 보고할 수 있는 조합은 싱글톤 MTP 패밀리입니다. assistant drafter를 쓰는 Gemma 4, `qwen3_5_mtp` 헤드를 쓰는 Qwen 3.5 / 3.6 / 3.8, 네이티브 헤드를 쓰는 Qwen3.8-Flash-Next(`qwen4_exp`)(`mtp.*` 텐서를 유지하는 타깃 변환에 포함되어 drafter로 다시 전달되거나(이슈 #2917), 분리된 `qwen4_exp_mtp` 디렉터리로 제공됨; 이슈 #2880, mlx-vlm의 `split_qwen4_exp_mtp` 또는 이 포트가 검증된 drafter인 리비전 `be6e2bc325d41ac7858b99269a96c495349b494d`의 `sh0wie/Qwen3.8-Flash-Next-MTP-Drafter-MLX-bf16`으로 획득 가능하며, 하나의 대기 롤백 블록을 유지하고 바인드 전에 `hc_count`가 다른 타깃을 거부함), 체크포인트에 포함된 `mtp.safetensors`를 쓰는 Inkling, 그리고 `mlxcel split-mtp`가 추출하는 `glm4_moe_lite_mtp` 블록을 쓰는 GLM-4.7-Flash(`glm4_moe_lite`)입니다(issue #1326). 이들 모두 정책이 샘플을 보기 전에 동일한 정확성 프로브를 통과하므로, 어느 것에서든 `exactness_declined`가 나타날 수 있습니다.
+정책이 보고할 수 있는 조합은 싱글톤 MTP 패밀리입니다. assistant drafter를 쓰는 Gemma 4, `qwen3_5_mtp` 헤드를 쓰는 Qwen 3.5 / 3.6 / 3.8, 네이티브 헤드를 쓰는 Qwen3.8-Flash-Next(`qwen4_exp`)(`mtp.*` 텐서를 유지하는 타깃 변환에 포함되어 drafter로 다시 전달되거나(이슈 #2917), 분리된 `qwen4_exp_mtp` 디렉터리로 제공됨; 이슈 #2880, mlx-vlm의 `split_qwen4_exp_mtp` 또는 이 포트가 검증된 drafter인 리비전 `be6e2bc325d41ac7858b99269a96c495349b494d`의 `sh0wie/Qwen3.8-Flash-Next-MTP-Drafter-MLX-bf16`으로 획득 가능하며, 하나의 대기 롤백 블록을 유지하고 바인드 전에 `hc_count`가 다른 타깃을 거부함), 같은 헤드가 체크포인트에 포함되어 drafter로 다시 전달되는 Qwen4-35B-A3B(`qwen4_moe`)(이슈 #3769), 체크포인트에 포함된 `mtp.safetensors`를 쓰는 Inkling, 그리고 `mlxcel split-mtp`가 추출하는 `glm4_moe_lite_mtp` 블록을 쓰는 GLM-4.7-Flash(`glm4_moe_lite`)입니다(issue #1326). 이들 모두 정책이 샘플을 보기 전에 동일한 정확성 프로브를 통과하므로, 어느 것에서든 `exactness_declined`가 나타날 수 있습니다.
 
 두 가지 커널 선택 모두에서 정확성 프로브에 실패하는 조합이 있는 세대 15+ 호스트(M3 Ultra와 M5 Max에서 Gemma 4 31B + bf16 assistant 조합으로 측정됨, issue #1279):
 

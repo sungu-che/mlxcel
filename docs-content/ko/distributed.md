@@ -48,9 +48,11 @@ mlxcel-server -m models/<checkpoint> \
 
 현재 공개된 TP 패밀리 목록의 기준은 `src/main.rs`와 `src/bin/mlx_server.rs`의 도움말 텍스트입니다.
 이 문서를 작성한 시점에는 dense Llama, Qwen 2/2.5/3/3.5 텍스트, Gemma 3/4 텍스트,
-ERNIE 4.5, Hunyuan v1 Dense가 포함되어 있으며, 다른 패밀리를 위한 추가 구현 요소도 있습니다.
+ERNIE 4.5, Hunyuan v1 Dense, 그리고 Qwen 3 MoE가 포함되어 있으며, 다른 패밀리를 위한 추가 구현 요소도 있습니다.
 
-`mlxcel-server --parallel N`에서는 TP Llama, Qwen 3, Qwen 3.5, Gemma 3, ERNIE 4.5, Hunyuan v1 Dense
+Qwen 3 MoE(`qwen3_moe`, 예: `Qwen3-30B-A3B`, `Qwen3-235B-A22B`)는 mlx-lm의 `qwen3_moe` `Model.shard`와 마찬가지로 각 expert 내부에서 샤딩합니다. 모든 rank가 모든 expert를 가지며, `gate_proj`/`up_proj`는 expert 중간 차원을 따라, `down_proj`는 입력 차원을 따라 분할됩니다. router는 모든 rank가 같은 expert를 고르도록 복제되고, 각 MoE 레이어는 가중 expert 합을 한 번 reduce합니다. Attention과 dense MLP 레이어(`mlp_only_layers`, `decoder_sparse_step`)는 dense Qwen 3 런타임과 같은 방식으로 샤딩됩니다. `--tp-moe-mode`는 이를 바꾸지 않습니다. expert 전체를 배치하려면 token all-to-all dispatch가 필요한데 런타임에는 이것이 없습니다. 따라서 서버의 settings 엔드포인트는 플래그가 무엇을 요청했든 이 런타임에 대해 `tensor_parallel.moe_mode`를 `within_expert`로 보고합니다. 양자화된 체크포인트는 expert `down_proj`의 scales를 양자화 그룹 단위로만 나눌 수 있으므로, `moe_intermediate_size / tp_size`가 그룹 크기의 배수가 아닌 rank 수는 시작 시 두 숫자를 함께 밝히며 거부됩니다(`mlx-community/Qwen3-30B-A3B-4bit`는 그룹 크기 64에서 폭이 768이므로 `--tp-size` 2와 4에서 깔끔하게 나뉩니다). 다른 TP 런타임과 마찬가지로 모든 rank가 한 디바이스에 materialize되므로, 아직 디바이스당 메모리를 줄이지는 못합니다.
+
+`mlxcel-server --parallel N`에서는 TP Llama, Qwen 3, Qwen 3 MoE, Qwen 3.5, Gemma 3, ERNIE 4.5, Hunyuan v1 Dense
 런타임이 rank와 레이어마다 하나의 네이티브 multi-row decode 그래프를 실행하며, 시작 시
 `decode path: native batched forward`를 보고합니다. TP Gemma 4는 issue #2546이 batched rank-layer
 경로를 제공할 때까지 행별(per-row) fallback에 머뭅니다.
@@ -80,6 +82,10 @@ q-LoRA MLA 레이어, 그 밖의 모든 곳의 15~16 GB MoE 레이어를 반영�
 레이어를 잘라낸 로컬 사본(`config.json`의 `text_config.num_hidden_layers`를 낮춤. sanitizer가 그 이후의
 레이어를 버립니다)이 로딩, shape, 유한한 logits를 확인하는 단일 호스트 점검 수단입니다. 그 출력 텍스트는
 구조상 의미가 없습니다.
+
+파이프라인 스테이지는 패밀리별 스테이지 실행기가 만듭니다. 클러스터가 핸드셰이크에서 공개하는 이름(`src/distributed/pipeline/stage_executor/mod.rs`의 `supported_families()`) 기준으로 다음 스테이지 패밀리가 존재합니다: `deepseek_v3`, `deepseek_v32`, `gemma3`, `gemma4`, `gemma4_vlm`, `glm4`, `glm4_moe`, `glm4_moe_lite`, `glm_moe_dsa`, `gpt_oss`, `jamba`, `llama`(IQuest-Coder 포함), `llama4`(텍스트 및 VLM 체크포인트), `mistral`, `mixtral`, `nemotron_h`, `qwen2`, `qwen3`, `qwen3_5`, `qwen3_5_moe`, `qwen3_5_moe_vlm`, `qwen3_5_vlm`, `qwen3_moe`, `qwen3_next`. `--pp-size`와 `--pp-layers`는 그 밖의 `model_type`을 로드 시 거부합니다. 파이프라인 스테이지에서 LoRA 어댑터를 합성할 수 있는 것은 `llama` 패밀리뿐입니다.
+
+`glm_moe_dsa`에서 GLM-5.2 IndexShare 스케줄이 있는 체크포인트는 `shared` 레이어가 가장 가까운 이전 `full` 레이어의 DSA top-k 선택으로 attention을 수행합니다. 이 선택은 스테이지 사이에서 전송되지 않으므로, 첫 레이어가 `shared`인 스테이지는 로드 시 거부됩니다. 스테이지 경계는 `full` 레이어에 두어야 합니다(GLM-5.2에서는 레이어 0, 1, 2, 그리고 6부터 네 번째마다).
 
 ### 프로세스 내 CLI 경로
 
@@ -419,7 +425,7 @@ Fail-closed 범위: `--pp-auto`, `--pp-peer`, `pipeline_parallel_size`가 2 이�
 핸드셰이크 와이어 프로토콜은 버전이 붙어 있습니다(`PROTOCOL_VERSION` 5. 3은 #2656에서 프레임 보호 suite와
 프레임별 파생 키를 추가했고, 4는 #2692에서 용량 초과 판정을 추가했으며, 5는 #2714에서 판정 authenticator를
 추가했습니다). 서로 다른 버전으로 빌드된 프로세스 쌍은 혼란스러운 I/O 오류 대신 명시적인 버전 메시지와 함께
-실패합니다. 한 클러스터 안의 혼합 버전은 지원되지 않습니다. 모든 노드를 함께 업그레이드해야 합니다. 탐색 비콘(discovery beacons)과 스테이지 할당 모두 `CARGO_PKG_VERSION`을 고정하므로, 이 규칙은 프로토콜 버전뿐만 아니라 릴리스 버전에도 적용되며 v0.9.0-beta.3과 v0.9.0은 같은 클러스터를 공유할 수 없습니다.
+실패합니다. 한 클러스터 안의 혼합 버전은 지원되지 않습니다. 모든 노드를 함께 업그레이드해야 합니다. 탐색 비콘(discovery beacons)과 스테이지 할당 모두 `CARGO_PKG_VERSION`을 고정하므로, 이 규칙은 프로토콜 버전뿐만 아니라 릴리스 버전에도 적용되며 v0.9.0과 v0.10.0-beta.1은 같은 클러스터를 공유할 수 없습니다.
 
 잔여 위험:
 
