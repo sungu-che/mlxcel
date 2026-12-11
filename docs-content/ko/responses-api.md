@@ -380,12 +380,12 @@ OpenAI Python SDK에서는 `client.responses.create(..., background=True, stream
 
 | 조건 | 상태 | 오류 |
 |-----------|--------|-------|
-| 컨텍스트 윈도우 하나보다 긴 입력(다단계 요약은 구현되어 있지 않음) | 400 | `type: exceed_context_size_error`, `code: context_length_exceeded` |
+| 컨텍스트 윈도우 하나보다 긴 입력(이 경로는 한 번의 pass로 요약하며, 그런 이력은 자동 compaction이 접음. [자동 compaction](#자동-compaction) 참조) | 400 | `type: exceed_context_size_error`, `code: context_length_exceeded` |
 | 요약 프롬프트와 `max_output_tokens`의 합이 윈도우를 초과 | 400 | 동일 |
 | 요약된 컨텍스트가 입력보다 짧지 않음 | 400 | 동일 |
 | compaction된 출력이 replay 시 요청 본문 제한을 초과 | 400 | `invalid_request_error`. 유지되는 미디어 또는 `keep_tokens`를 줄이십시오 |
 | 최근 턴 이전에 안전한 분할 지점이 없음 | 400 | `invalid_request_error` |
-| 요약이 비어 있거나 `max_output_tokens`에서 멈춤 | 502 | `server_error` |
+| 요약이 비어 있거나 `max_output_tokens`에서 멈춤(이 경로는 재시도하지 않음) | 502 | `server_error` |
 
 오류 타입은 서버의 기존 컨텍스트 초과 오류와 일치하고, 코드는 OpenAI의 것이므로 어느 쪽 클라이언트든 이를 인식합니다.
 
@@ -406,7 +406,9 @@ OpenAI Python SDK에서는 `client.responses.create(..., background=True, stream
 {"context_management": [{"type": "compaction", "compact_threshold": 24000}]}
 ```
 
-생성 전에 서버는 `/v1/responses/input_tokens` 경로로 렌더링된 입력의 토큰 수를 세어냅니다. 입력은 연결된 `previous_response_id` 또는 `conversation` 항목과 `input`을 합친 전체 이력이며, 이미 존재하는 capsule은 확장된 상태입니다. 토큰 수가 `compact_threshold`에 도달하거나 컨텍스트 윈도우에 출력을 위한 여유가 남지 않으면, 이력은 `POST /v1/responses/compact`와 정확히 같은 방식(같은 선택, 기본 `keep_tokens`, 실패 처리)으로 compaction되고, 생성은 compaction된 컨텍스트에서 실행됩니다. 요약 예산은 컨텍스트 윈도우의 1/16이며 128에서 1024 토큰 사이입니다. 사용하지 않은 `max_output_tokens`는 임계값에 산입되지 않습니다. compaction은 생성 도중에는 실행되지 않습니다.
+생성 전에 서버는 `/v1/responses/input_tokens` 경로로 렌더링된 입력의 토큰 수를 세어냅니다. 입력은 연결된 `previous_response_id` 또는 `conversation` 항목과 `input`을 합친 전체 이력이며, 이미 존재하는 capsule은 확장된 상태입니다. 토큰 수가 `compact_threshold`에 도달하거나 컨텍스트 윈도우에 출력을 위한 여유가 남지 않으면, 이력은 `POST /v1/responses/compact`와 같은 방식(같은 선택과 기본 `keep_tokens`. 요약 예산과 아래의 다단계 접기는 다름)으로 compaction되고, 생성은 compaction된 컨텍스트에서 실행됩니다. 요약 예산은 컨텍스트 윈도우의 1/8이며 256에서 1024 토큰 사이입니다. 예산에 도달한 요약은 두 배의 예산(윈도우의 최대 1/4. 4096 토큰 윈도우에서는 512와 1024 토큰, 8192 이상에서는 1024와 2048)으로 한 번 더 생성되며, 재시도도 예산에 도달할 때에만 502 `server_error`로 실패합니다. 사용하지 않은 `max_output_tokens`는 임계값에 산입되지 않습니다. compaction은 생성 도중에는 실행되지 않습니다.
+
+`POST /v1/responses/compact`와 달리 자동 compaction은 컨텍스트 윈도우보다 긴 이력도 처리합니다. 요약 대상 접두부가 한 번의 요약 pass에 들어가지 않으면(프롬프트에 위의 재시도 예산을 더한 값이 윈도우를 넘는 경우. 재시도가 윈도우를 넘치지 않도록) 최대 8번의 pass로 접습니다. 접두부가 그 예산을 위한 여유를 남기지 않는 윈도우 미만의 이력에도 적용됩니다. 각 pass는 system 및 developer 메시지, 이전 pass의 handoff, 그리고 남은 이력 앞쪽에서 한 pass에 들어가는 가장 긴 온전한 턴 묶음을 요약하며, 위 선택과 같은 안전한 지점에서 분할하므로 `function_call`이 자신의 `function_call_output`과 떨어지지 않습니다. 마지막 handoff가 요약이 됩니다. 모든 pass는 읽은 내용보다 짧게 나와야 하고 compaction된 컨텍스트는 출력을 위한 여유를 남겨야 합니다. 그렇지 않으면 요청은 `context_length_exceeded`로 실패하며, 이는 턴 하나가 한 pass에 비해 너무 길 때, 가장 최근 턴만으로 윈도우가 가득 찰 때, 8번의 pass로 부족할 때도 마찬가지입니다. 컨텍스트 윈도우 아홉 개를 넘는 이력은 8번의 pass로 접을 수 없으므로 어떤 pass도 실행하기 전에 거부됩니다. 각 pass는 답이 시작되기 전의 요약 생성 한 번(재시도하면 두 번)에 해당하며, 스트리밍 요청은 모든 pass가 끝날 때까지 바이트를 받지 못합니다.
 
 이후 응답 `output`은 `compaction` 항목으로 시작하고 생성된 항목이 뒤따릅니다. `usage`는 요약 pass가 아니라 최종 생성만 집계합니다. 저장된 응답은 system 및 developer 메시지를 입력으로, capsule을 첫 번째 출력 항목으로 유지하므로, `previous_response_id` 이어가기는 요약과 유지된 턴을 replay하고 그 이어가기가 임계값에 도달할 때에만 다시 compaction합니다. `conversation` 기록은 새 입력과 capsule을 포함한 출력을 추가하며 같은 방식으로 replay됩니다. 이력을 다시 보내는 클라이언트는 출력을 그대로 추가하거나, 가장 최신 `compaction` 항목과 그 이후의 모든 것만 유지할 수 있습니다.
 
@@ -424,9 +426,15 @@ data: {"type":"mlx.compaction.completed","sequence_number":3,"response_id":"resp
 
 이 숫자는 compaction 전후의 렌더링된 입력을 설명합니다. compaction은 스트림이 열리기 전에 끝나므로 두 이벤트는 그 뒤에 함께 도착하며, 실시간 진행 상황이 아니라 숫자만 전달합니다. compaction이 없으면 이벤트도 없습니다.
 
-**실패.** compaction 실패는 어떤 출력이 생성되기 전에 `POST /v1/responses/compact`와 같은 HTTP 오류(위 표 참조)를 반환합니다. 스트림이 아직 열리지 않았으므로 스트리밍 요청도 마찬가지입니다. 예를 들어 이력이 윈도우 하나를 넘거나 요약이 이를 줄이지 못하면 400 `exceed_context_size_error`(코드 `context_length_exceeded`)입니다. 넘칠 컨텍스트에서는 아무것도 생성하지 않습니다. 이력에 안전한 분할 지점이 없으면(턴 하나이거나 끝나지 않은 tool 그룹 하나) upstream mlx-vlm처럼, 입력이 출력을 위한 여유를 여전히 남기면 compaction 없이 요청을 진행하고, 그렇지 않으면 `context_length_exceeded`로 실패합니다. 잘못된 `context_management`(배열이 아님, 항목이 둘 이상, `compaction`이 아닌 `type`, 또는 1에서 100000000 범위의 정수가 아닌 `compact_threshold`)는 400 `invalid_request_error`를 반환합니다.
+**실패.** compaction 실패는 어떤 출력이 생성되기 전에 `POST /v1/responses/compact`와 같은 HTTP 오류(위 표 참조)를 반환합니다. 스트림이 아직 열리지 않았으므로 스트리밍 요청도 마찬가지입니다. 예를 들어 가장 최근 턴만으로 윈도우가 가득 차거나 요약이 이력을 줄이지 못하면 400 `exceed_context_size_error`(코드 `context_length_exceeded`)입니다. 넘칠 컨텍스트에서는 아무것도 생성하지 않습니다. 이력에 안전한 분할 지점이 없으면(턴 하나이거나 끝나지 않은 tool 그룹 하나) upstream mlx-vlm처럼, 입력이 출력을 위한 여유를 여전히 남기면 compaction 없이 요청을 진행하고, 그렇지 않으면 `context_length_exceeded`로 실패합니다. 잘못된 `context_management`(배열이 아님, 항목이 둘 이상, `compaction`이 아닌 `type`, 또는 1에서 100000000 범위의 정수가 아닌 `compact_threshold`)는 400 `invalid_request_error`를 반환합니다.
 
-구현되지 않은 것: `/v1/chat/completions`와 `/v1/messages`의 자동 compaction, Codex `compaction_trigger` 입력 항목, 그리고 윈도우 하나보다 긴 이력의 다단계 요약.
+구현되지 않은 것: `/v1/chat/completions`와 `/v1/messages`의 자동 compaction.
+
+### `compaction_trigger`
+
+`/v1/responses`의 마지막 입력 항목으로 `{"type": "compaction_trigger"}`를 두면 그 위의 이력에 답하는 대신 요약하도록 요청합니다(Codex의 형태). 응답은 정확히 하나의 `compaction` 항목을 담고 생성된 항목은 없으며, `usage`는 답이 아니라 요약 pass를 설명합니다. 두 방식 모두 같은 객체로 응답합니다. `stream`이 없으면 응답은 JSON 객체이고, `stream: true`이면 이벤트는 `response.created`, `response.in_progress`, 해당 항목의 `response.output_item.added` / `response.output_item.done`, `response.completed`이며, 생성 경로 자체의 순서와 같고 delta 이벤트는 없습니다. 모든 이벤트는 같은 응답 id를 가리킵니다. 처음 두 이벤트는 요약 pass가 실행되기 전에 나가므로 keepalive ping이 긴 요약을 덮습니다. 실패한 pass는 JSON 방식이 HTTP 상태로 답하는 오류를 담은 `response.failed`로 스트림을 끝냅니다.
+
+유지되는 턴은 `/v1/responses/compact` 본문에서처럼 capsule 안에 들어 있으므로 `output`은 항목 하나로 유지됩니다. trigger는 그 경로의 입력을 받습니다. 전체 이력은 `input`에 있어야 하므로 `previous_response_id`와 `conversation`은 400을 반환하며, 빈 이력, 마지막 항목이 아닌 trigger, 두 번째 trigger, `background: true`(답이 동기식이므로)도 마찬가지입니다. `POST /v1/responses/compact`와 같이 아무것도 저장되지 않으므로 `store`는 효과가 없습니다. `POST /v1/responses/compact` 자체의 입력에 trigger가 있으면 400입니다.
 
 ## Tool choice 강제
 

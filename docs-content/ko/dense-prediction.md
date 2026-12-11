@@ -48,6 +48,7 @@ mlxcel predict \
 | MoGe3 | `predict`; `moge3` | `geometry` | `result.safetensors`, `meta.json`, `depth.png`, `normal.png`, `mask.png` |
 | SAM 3.1 | `predict`; `sam3.1_video`, `sam3.1` | `detect`, `segment`, `track` | `result.safetensors`, `meta.json`, `instances.json`. 이미지 mask는 `masks/000.png` 같은 형태, 비디오 mask는 `masks/f000012_o003.png` 같은 형태. `detect`는 mask PNG를 기록하지 않음 |
 | SAM 3D Objects | `predict`; `sam3d_objects` | `mesh` | 항상 `result.safetensors`, `meta.json`. 선택한 형식에 따라 `mesh.obj` 또는 `gaussian.ply`, 선택적으로 `gaussian_4.ply` |
+| IDOL | `predict`; `idol`(`model_type`이 없는 `config.json` 레이아웃으로 감지) | `gaussian` | `gaussian.ply`(표준 3DGS 필드, y-up), `input.png`(준비된 이미지), `camera.json`, `result.safetensors`(`latent`, `camera`), `meta.json` |
 | SAM 3D Body | `predict`; `sam3d_body` | `body_mesh` | `mesh.obj`, `result.safetensors`, `meta.json`, 빈 `instances.json`. 텐서 파일에는 `vertices`, `keypoints_3d`, `joint_coords`, `camera`가 들어 있으며 `keypoints.json`은 없음 |
 | RF-DETR Base / Seg Small | `detect`; `rf-detr`(`rfdetr` 별칭) | Detection. segmentation 체크포인트는 선택적으로 mask를 추가 | stdout의 JSON. segmentation 체크포인트와 `--masks-dir DIR`를 쓰면 출력된 detection 순서대로 원본 해상도 8-bit `DIR/mask-000.png`, `DIR/mask-001.png`, ...를 기록. detection 전용 실행은 mask 파일을 기록하지 않음 |
 
@@ -250,6 +251,21 @@ mlxcel predict -m models/sam-3d-objects-bf16 --image chair-rgba.png --opts '{"es
 `mesh.obj`에는 RGB vertex color와 1부터 시작하는 삼각형 face가 들어 있습니다. `gaussian.ply`와 선택적인 `gaussian_4.ply`에는 로그 scale과 logit opacity를 가진 바이너리 little-endian Gaussian 레코드가 들어 있습니다. geometry는 객체 로컬 좌표를 유지합니다. `result.safetensors`에는 `pose.rotation`(WXYZ), `pose.rotation_matrix`, `pose.translation`, `pose.scale`, 정수 `coords`, `latents`, boolean `pointmap_conditioned`가 기록되며, `meta.json`에는 seed와 실제 step 수가 기록됩니다. geometry를 장면에 배치할 때는 반환된 pose를 별도로 적용하십시오.
 
 mask는 최소 두 행과 두 열에 걸쳐 있어야 합니다. 전처리는 큰 할당 전에 원본 변환, crop padding, 정사각형 view, 보간 중간 결과, point-map 정규화를 보수적인 1 GiB live-buffer 보호 장치에 대해 검사합니다. 극단적인 종횡비는 원본 픽셀 수가 입력 제한 이내여도 이 보호 장치를 넘을 수 있으며, 거부된 입력은 암묵적으로 resize되거나 잘리지 않습니다. 다른 prediction 패밀리는 `--mask`와 `--pointmap`을 거부합니다. 공개된 메인 체크포인트는 BF16을 유지하고 내장 depth 모델은 F32를 유지합니다. 공유 DINO trunk는 파라미터를 정확히 비교한 뒤에만 재사용됩니다. 비디오, 배치 JSONL, 스트리밍, 장면 배치, 서빙은 이 패밀리에서 지원되지 않습니다.
+
+## IDOL Gaussian splat
+
+객체 사진 한 장을 표준 3D Gaussian Splatting 파일로 변환합니다.
+
+```bash
+mlxcel predict -m models/idol --image toy-castle.webp --task gaussian -o out/ \
+  --opts '{"mode": "synthetic", "dinov3": "models/dinov3-vith16plus", "flux2_vae": "models/flux2-dev"}'
+```
+
+`speridlabs/idol`(Apache-2.0)에는 `model_type`이 없습니다. `LatentSeqMMFlowModel` denoiser, `decoder_gs`, `image_encoders`가 있는 `config.json`은 `idol`로 인식됩니다. 이미지 인코더는 별도의 gated 저장소입니다. Hugging Face에서 `facebook/dinov3-vith16plus-pretrain-lvd1689m`의 DINOv3 라이선스와 `black-forest-labs/FLUX.2-dev`의 FLUX.2-dev 라이선스에 동의한 뒤 내려받으십시오(FLUX.2-dev에서는 `vae/`만 필요합니다). 로컬 디렉터리를 `dinov3`와 `flux2_vae`로 전달합니다(`flux2_vae`는 FLUX.2-dev 디렉터리 또는 그 `vae/` 폴더). 옵션이 없으면 `image_encoders`의 저장소 id를 다운로드하지 않고 `./models`, Hugging Face 캐시, mlxcel 저장소에서 찾습니다. 찾지 못하면 gated 저장소 이름을 명시한 오류가 발생합니다.
+
+전처리는 upstream을 따릅니다. 짧은 변을 Lanczos로 1024로 리사이즈하고, 실제 alpha 채널이 없는 이미지는 BiRefNet으로 alpha를 만들며, alpha를 3x3 최솟값으로 침식한 뒤, 객체 bounding box의 `crop_margin`배(`mode: synthetic`(기본값)은 1.2, `mode: real`은 1.7) 정사각형을 1024로 리사이즈해 검은색 위에 합성합니다. `background_removal: false`는 실제 alpha가 있는 RGBA 입력을 요구합니다. 그 밖의 `--opts`: `num_gaussians`(32,768..1,048,576 범위의 32의 배수, 기본값 262,144), `steps`(기본값 50), `guidance`(기본값 3.0), `rescale_t`(기본값 3.0), `seed`(기본값 42), `batch_cfg`, `crop_margin`, `dinov3_dtype`(`bf16`(기본값), `fp32`, `fp16`).
+
+`gaussian.ply`에는 IDOL의 z-up 객체 프레임에서 y-up으로 회전한, logit opacity와 log scale을 쓰는 표준 binary little-endian 3DGS 필드 17개가 들어 있습니다. `input.png`는 인코더가 본 준비된 이미지, `camera.json`은 예측된 yaw와 pitch(라디안), radius, 수직 시야각(도 단위, orthographic 카메라는 radius 1000으로 보고)이고, `result.safetensors`는 샘플링된 `latent [1, 8192, 16]`과 `camera [1, 1, 5]`이며, `meta.json`은 seed, steps, guidance, `rescale_t`, `num_gaussians`, mode, crop margin, 배경 제거 여부를 담습니다. MLX 랜덤 스트림은 upstream과 같이 인코더가 로드된 뒤에 seed됩니다. 이 패밀리는 비디오, mesh 추출, 텍스트 조건, serving을 지원하지 않습니다.
 
 ## SAM 3D Body 인체 메시
 
