@@ -61,6 +61,13 @@ migration exceptions: `/completions` and `/embeddings` now return the native
 `llama-server` schemas. Clients expecting OpenAI objects must use
 `/v1/completions` and `/v1/embeddings`.
 
+`POST /v1/chat/completions` and `POST /v1/messages` compact a history
+that leaves no room in the effective model context. The batch scheduler
+checks media prompts after expansion during generation admission. Both accept
+`context_management` to set an earlier token threshold or `[]` to opt out.
+Compaction finishes before the response opens and uses the normal JSON or SSE
+reply schema. See [Chat Completions and Messages compaction](responses-api.md#chat-completions-and-messages-compaction).
+
 `POST /v1/completions` accepts `prompt` as a string or an array containing
 exactly one string. For example, `"prompt": ["Hello"]` is handled identically
 to `"prompt": "Hello"`, in both streaming and non-streaming requests. Empty
@@ -87,6 +94,16 @@ their own error envelope, `{"type": "error", "error": {...}}`, and
 router's `/v1/chat/completions` behaves the same way, including HTTP 413 for a
 body over its size limit. On the single-node server, one server-wide layer
 answers every HTTP 413 in the OpenAI envelope, on the Anthropic routes too.
+
+Video input is bounded per request by `--max-video-decode-bytes` (default 4
+GiB, env `MLXCEL_VIDEO_MAX_DECODE_BYTES`), the decoded frame bytes summed over
+every clip in the request. Native-video families downscale frames larger than
+their processor uses while ffmpeg decodes them, and the budget is charged at
+that decoded size. A request over the budget gets HTTP 400 with code
+`video_decode_budget_exceeded` before any frame is decoded; the message names
+the requested and allowed bytes, the frame count, the decoded resolution and
+the flag. See [`environment-variables.md`](environment-variables.md) for the
+other video limits.
 
 The checked-in b10621 manifest under `compat/llama-server/b10621/` is the
 authoritative compatibility inventory. It classifies every pinned option,

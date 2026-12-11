@@ -3,8 +3,8 @@
     "repo": "lablup/mlxcel",
     "ref": "main",
     "dir": "docs",
-    "commit": "a64c6faad334e8b6dfe83c495222a912041c08c0",
-    "commitDate": "2026-12-09T23:55:10Z"
+    "commit": "886bd266fc35ef72afceefb119357a9e8b4b1113",
+    "commitDate": "2026-12-11T07:59:19Z"
   },
   "files": [
     {
@@ -53,7 +53,7 @@
       "name": "CONTINUOUS_BATCHING.md",
       "slug": "CONTINUOUS_BATCHING",
       "title": "Continuous batching and disaggregated serving",
-      "size": 134162
+      "size": 135990
     },
     {
       "name": "dense-prediction.md",
@@ -83,7 +83,7 @@
       "name": "environment-variables.md",
       "slug": "environment-variables",
       "title": "Environment variables",
-      "size": 348033
+      "size": 349293
     },
     {
       "name": "sparse-paged-decode.md",
@@ -125,7 +125,7 @@
       "name": "llama-server-compat.md",
       "slug": "llama-server-compat",
       "title": "llama-server compatibility boundary (b10621)",
-      "size": 165141
+      "size": 165223
     },
     {
       "name": "macos-memory.md",
@@ -185,7 +185,7 @@
       "name": "responses-api.md",
       "slug": "responses-api",
       "title": "OpenAI Responses API subset (`/v1/responses`)",
-      "size": 69075
+      "size": 71588
     },
     {
       "name": "python-client.md",
@@ -221,7 +221,7 @@
       "name": "server-features.md",
       "slug": "server-features",
       "title": "Server features and deployment guide",
-      "size": 38731
+      "size": 39858
     },
     {
       "name": "speculative-acceptance.md",
@@ -233,7 +233,7 @@
       "name": "supported-models.md",
       "slug": "supported-models",
       "title": "Supported models",
-      "size": 471314
+      "size": 475099
     },
     {
       "name": "temperature-0-block-history-flip.md",
