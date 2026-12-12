@@ -428,13 +428,29 @@ data: {"type":"mlx.compaction.completed","sequence_number":3,"response_id":"resp
 
 **실패.** compaction 실패는 어떤 출력이 생성되기 전에 `POST /v1/responses/compact`와 같은 HTTP 오류(위 표 참조)를 반환합니다. 스트림이 아직 열리지 않았으므로 스트리밍 요청도 마찬가지입니다. 예를 들어 가장 최근 턴만으로 윈도우가 가득 차거나 요약이 이력을 줄이지 못하면 400 `exceed_context_size_error`(코드 `context_length_exceeded`)입니다. 넘칠 컨텍스트에서는 아무것도 생성하지 않습니다. 이력에 안전한 분할 지점이 없으면(턴 하나이거나 끝나지 않은 tool 그룹 하나) upstream mlx-vlm처럼, 입력이 출력을 위한 여유를 여전히 남기면 compaction 없이 요청을 진행하고, 그렇지 않으면 `context_length_exceeded`로 실패합니다. 잘못된 `context_management`(배열이 아님, 항목이 둘 이상, `compaction`이 아닌 `type`, 또는 1에서 100000000 범위의 정수가 아닌 `compact_threshold`)는 400 `invalid_request_error`를 반환합니다.
 
-구현되지 않은 것: `/v1/chat/completions`와 `/v1/messages`의 자동 compaction.
+해당 라우트는 [Chat Completions와 Messages compaction](#chat-completions와-messages-compaction)을 참조하십시오.
 
 ### `compaction_trigger`
 
 `/v1/responses`의 마지막 입력 항목으로 `{"type": "compaction_trigger"}`를 두면 그 위의 이력에 답하는 대신 요약하도록 요청합니다(Codex의 형태). 응답은 정확히 하나의 `compaction` 항목을 담고 생성된 항목은 없으며, `usage`는 답이 아니라 요약 pass를 설명합니다. 두 방식 모두 같은 객체로 응답합니다. `stream`이 없으면 응답은 JSON 객체이고, `stream: true`이면 이벤트는 `response.created`, `response.in_progress`, 해당 항목의 `response.output_item.added` / `response.output_item.done`, `response.completed`이며, 생성 경로 자체의 순서와 같고 delta 이벤트는 없습니다. 모든 이벤트는 같은 응답 id를 가리킵니다. 처음 두 이벤트는 요약 pass가 실행되기 전에 나가므로 keepalive ping이 긴 요약을 덮습니다. 실패한 pass는 JSON 방식이 HTTP 상태로 답하는 오류를 담은 `response.failed`로 스트림을 끝냅니다.
 
 유지되는 턴은 `/v1/responses/compact` 본문에서처럼 capsule 안에 들어 있으므로 `output`은 항목 하나로 유지됩니다. trigger는 그 경로의 입력을 받습니다. 전체 이력은 `input`에 있어야 하므로 `previous_response_id`와 `conversation`은 400을 반환하며, 빈 이력, 마지막 항목이 아닌 trigger, 두 번째 trigger, `background: true`(답이 동기식이므로)도 마찬가지입니다. `POST /v1/responses/compact`와 같이 아무것도 저장되지 않으므로 `store`는 효과가 없습니다. `POST /v1/responses/compact` 자체의 입력에 trigger가 있으면 400입니다.
+
+### Chat Completions와 Messages compaction
+
+단일 노드 서버는 `POST /v1/chat/completions`와 `POST /v1/messages`의 채팅 이력도 compaction합니다. 렌더링된 프롬프트를 로드된 모델의 요청별 유효 윈도우와 비교해 토큰 수를 세며, 출력을 위한 여유가 남지 않는 채팅 이력은 compaction을 일으킵니다. 두 라우트 모두 아래의 mlxcel 요청 확장을 받아, 입력 토큰 수가 임계값에 도달하면 더 일찍 시작할 수 있습니다.
+
+```json
+{"context_management": [{"type": "compaction", "compact_threshold": 24000}]}
+```
+
+필드를 생략하거나 `null`을 보내면 윈도우 한계에서만 compaction합니다. `"context_management": []`를 보내면 compaction을 건너뛰고 라우트의 일반 프롬프트 입장을 사용합니다. Messages도 Chat Completions와 같은 배열을 받습니다. Responses 전용 `compaction_trigger` 입력 항목은 이 확장의 대상이 아닙니다. Messages에서 Anthropic 자체의 객체 형태 `context_management`(`edits` 컨텍스트 편집 베타)는 compaction이 생기기 전처럼 무시되며, 검증에 실패하지도 compaction을 비활성화하지도 않습니다.
+
+Compaction은 시스템 지시문, 최근 사용자 턴, 최근의 완전한 턴들을 유지합니다. tool-call/result 그룹을 보존하며, 자동 Responses compaction과 같은 제한된 폴딩을 사용합니다. 각 요약 pass는 윈도우에 들어가야 하고 pass는 최대 여덟 번입니다. 안전한 분할 지점이 없는 이력은 여전히 윈도우에 들어가면 그대로 진행됩니다. 최근 턴이 윈도우를 가득 채우거나 handoff가 프롬프트를 줄이지 못하면 스트림이 열리기 전에 HTTP 오류가 반환됩니다. 맞지 않는 컨텍스트에 대해 Chat Completions는 `context_length_exceeded`를, Messages는 Anthropic `invalid_request_error`를 보고합니다.
+
+compaction된 프롬프트는 해당 요청에만 속합니다. 이후의 모든 요청은 자신의 메시지를 직접 제공합니다. JSON과 SSE는 일반 어시스턴트 응답과 그 usage를 전달합니다. 요약은 첫 응답 바이트 이전에 완료됩니다. 배치 스케줄러에서는 원래 생성이 입장 시 확장된 미디어 길이를 확인합니다. 맞는 요청은 준비된 미디어로 계속 진행합니다. compaction이 필요하면 그 탐색에서 미디어를 다시 해석할 수 있습니다. 자동 미디어 입장은 배치 스케줄러 지원에 달려 있습니다. 요약 생성과 최종 디스패치는 compaction 중 선택된 프롬프트를 재사용합니다.
+
+compaction에 성공하면 라우트는 남은 윈도우에 맞게 출력과 reasoning 예산을 제한합니다. compaction 없이 서빙되는 요청은 라우트의 일반 출력 제한과 컨텍스트 시프트 동작을 사용합니다. 프롬프트 검사 및 토큰 수 계산 엔드포인트는 제공된 이력을 그대로 셉니다.
 
 ## Tool choice 강제
 
