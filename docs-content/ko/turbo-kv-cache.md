@@ -273,7 +273,7 @@ paged decode 레이아웃은 `PagedKvLayout::uniform_with_mode`를 통해 TurboQ
 
 continuous-batching 서버는 요청 간 prompt-prefix cache와 시퀀스별 decode 상태를 하나의 참조 카운트 방식 copy-on-write block pool에 함께 보관합니다(epic #116). paged 백엔드는 batch가 가능한 pool 기반 계열의 기본값이며(`--decode-storage-backend auto`는 batching 시 paged로 해석됨), `dense`는 기존의 시퀀스별 cache를 강제합니다.
 
-프롬프트 prefix를 공유하는 두 요청은 그 prefix의 KV block을 한 번만 저장합니다. 채택은 소비하지 않는 clone-and-pin입니다. 차용자는 일치한 prefix block에 대한 pinned 참조를 복제하므로 저장된 항목은 동시 형제 요청과 이후 더 깊은 일치를 위해 살아남으며, 진행 중인 임의의 수의 요청이 저장된 prefix 하나를 동시에 공유할 수 있습니다. 부분 일치도 채택됩니다. Automatic Prefix Caching(APC, 기본적으로 켜짐)에서는 일치가 16토큰 hash block 단위로 검증되고 32토큰 pool block 경계로 내림되며, 차용자는 갈라지는 접미사만 새 block에 re-prefill합니다(가득 찬 공유 block은 절대 변경되지 않으며, 공유된 부분 tail은 copy-on-write로 fork됨). cache 항목은 실제 pool 바이트로 계상되므로 `--prompt-cache-capacity-bytes`(기본값 2 GiB)가 보유량을 실제로 제한하고 LRU 축출이 실제로 작동합니다.
+프롬프트 prefix를 공유하는 두 요청은 그 prefix의 KV block을 한 번만 저장합니다. 채택은 소비하지 않는 clone-and-pin입니다. 차용자는 일치한 prefix block에 대한 pinned 참조를 복제하므로 저장된 항목은 동시 형제 요청과 이후 더 깊은 일치를 위해 살아남으며, 진행 중인 임의의 수의 요청이 저장된 prefix 하나를 동시에 공유할 수 있습니다. 부분 일치도 채택됩니다. Automatic Prefix Caching(APC, 기본적으로 켜짐)에서는 일치가 16토큰 hash block 단위로 검증되고(저장된 항목 전체를 확장하는 요청은 그 항목의 부분 마지막 block도 검증하므로, 항목의 길이가 16의 배수가 아니어도 일치가 항목 전체를 포괄합니다) 32토큰 pool block 경계로 내림되며, 차용자는 갈라지는 접미사만 새 block에 re-prefill합니다(가득 찬 공유 block은 절대 변경되지 않으며, 공유된 부분 tail은 copy-on-write로 fork됨). cache 항목은 실제 pool 바이트로 계상되므로 `--prompt-cache-capacity-bytes`(기본값 2 GiB)가 보유량을 실제로 제한하고 LRU 축출이 실제로 작동합니다.
 
 paged adopt와 donate는 pool 기반 Fp16 계열(qwen3, llama3와 같은 dense-natural 백엔드)에서 지원됩니다. 모델 소유 상태 계열과 recurrent 또는 hybrid SSM 모델은 dense 또는 모델 소유 cache를 유지하며 pool 밖에 있습니다.
 
