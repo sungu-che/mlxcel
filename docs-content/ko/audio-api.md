@@ -26,6 +26,10 @@
 | `src/server/types/request.rs` | `AudioSpeechRequest`, `AudioTranscriptionRequest`(스키마 참조). |
 | `src/server/types/response.rs` | `AudioTranscriptionResponse`, `ErrorResponse`(`not_implemented` 포함). |
 | `src/audio/wav_writer.rs` | `encode_wav_pcm16`: `f32` PCM 샘플을 RIFF WAV 바이트로 변환합니다. |
+| `src/audio/istft.rs` | 윈도 제곱 정규화를 적용하는 공유 역 STFT(Nemotron VoiceChat 및 LFM3-Audio 코덱, ACE-Music 디코더). |
+| `src/audio/snake.rs` | 공유 Snake 활성화(Kokoro, Qwen3-Omni code2wav, ACE-Music 디코더). |
+| `src/audio/direct_conv.rs` | MLX의 Winograd 경로를 피하는 공유 stride-1 2-D 합성곱(ACE-Music 디코더). |
+| `src/audio/overlap_chunks.rs` | 긴 프레임 시퀀스를 겹치는 chunk 단위로 디코딩하기 위한 공유 계획(ACE-Music 디코더). |
 | `src/audio/whisper_mel.rs` | Log-mel 프런트엔드: STFT, Slaney mel 필터뱅크, 정규화, 16 kHz 리샘플러. |
 | `src/server/app.rs` | 라우트 등록과 `AUDIO_MAX_UPLOAD_BYTES`(25 MiB) 본문 제한 레이어. |
 

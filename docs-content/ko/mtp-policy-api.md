@@ -83,7 +83,7 @@
 |----------|---------|
 | `no_mtp_dispatch` | 서버에 MTP speculative 디스패치가 없습니다. drafter가 제공되지 않았거나 drafter가 다른 종류의 speculative로 해석되었습니다. B=1 MTP burst가 실행되지 않으므로 `mtp_enabled`는 `false`입니다. |
 | `dflash_dispatch` | 서버가 DFlash 종류의 페어링을 서빙합니다(예: 번들된 DSpark drafter를 쓰는 Inkling 2, `--draft-model`이 타깃 디렉터리로 설정됨). 적응형 정책은 MTP burst만 관리하므로 아무것도 프로파일링되지 않고 `mtp_enabled`는 `false`이지만, `target`, `drafter`, `hardware`, `block_size`는 DFlash 페어링을 가리키며 블록 대 체인 정확성 프로브는 통과했습니다. 프로브가 거부된 DFlash 페어링은 대신 `exactness_declined`를 보고합니다. |
-| `adaptive_disabled` | `MLXCEL_MTP_ADAPTIVE`가 꺼져 있어 측정도 영속화도 이루어지지 않습니다. 대신 B=1 burst를 결정하는 것은 `MLXCEL_ENABLE_MTP_B1`이 함께 설정된 경우(운영자 고정), 그렇지 않으면 하드웨어별 정적 게이트입니다. `mtp_enabled`는 둘 중 결정한 쪽을 보고합니다. |
+| `adaptive_disabled` | `MLXCEL_MTP_ADAPTIVE`가 꺼져 있어 측정도 영속화도 이루어지지 않습니다. 대신 B=1 burst를 결정하는 것은 `MLXCEL_ENABLE_MTP_B1`이 함께 설정된 경우(운영자 고정), 그렇지 않으면 하드웨어별 정적 게이트입니다(CUDA에서 이 게이트는 verify 블록이 가중치 읽기를 배치 처리하는 타깃인 Nemotron-H만 활성화합니다, 이슈 #3929). `mtp_enabled`는 둘 중 결정한 쪽을 보고합니다. |
 | `worker_not_ready` | 아직 어떤 배치 워커도 정책 상태를 게시하지 않았습니다. 모델이 아직 로딩 중이며 일시적인 상태입니다. 모든 워커 변형은 시작 시 게시하며, MTP 경로가 아예 없는 레거시 단일 시퀀스(`--no-batch`) 워커와 OpenXLA 워커도 `worker_not_ready`를 정상 상태로 남겨 두는 대신 즉시 `no_mtp_dispatch`를 게시합니다. `mtp_enabled`는 `null`입니다. |
 
 이를 구분하는 것이 이 엔드포인트의 요점입니다. 다른 프로세스에서 hint 파일을 읽어서는 구분할 수 없었습니다. 빈 디렉터리는 "아직 프로파일링 중", "MTP가 구성되지 않음", "캐시 루트가 다른 곳으로 해석됨"을 모두 한꺼번에 의미했고, 소비자는 어느 경우든 빈 화면으로 퇴화했습니다.
@@ -160,7 +160,7 @@ drafter가 없는 서버:
 }
 ```
 
-정책이 보고할 수 있는 조합은 싱글톤 MTP 패밀리입니다. assistant drafter를 쓰는 Gemma 4, `qwen3_5_mtp` 헤드를 쓰는 Qwen 3.5 / 3.6 / 3.8, 네이티브 헤드를 쓰는 Qwen3.8-Flash-Next(`qwen4_exp`)(`mtp.*` 텐서를 유지하는 타깃 변환에 포함되어 drafter로 다시 전달되거나(이슈 #2917), 분리된 `qwen4_exp_mtp` 디렉터리로 제공됨; 이슈 #2880, mlx-vlm의 `split_qwen4_exp_mtp` 또는 이 포트가 검증된 drafter인 리비전 `be6e2bc325d41ac7858b99269a96c495349b494d`의 `sh0wie/Qwen3.8-Flash-Next-MTP-Drafter-MLX-bf16`으로 획득 가능하며, 하나의 대기 롤백 블록을 유지하고 바인드 전에 `hc_count`가 다른 타깃을 거부함), 같은 헤드가 체크포인트에 포함되어 drafter로 다시 전달되는 Qwen4-35B-A3B(`qwen4_moe`)(이슈 #3769), 체크포인트에 포함된 `mtp.safetensors`를 쓰는 Inkling, 그리고 `mlxcel split-mtp`가 추출하는 `glm4_moe_lite_mtp` 블록을 쓰는 GLM-4.7-Flash(`glm4_moe_lite`)입니다(issue #1326). 이들 모두 정책이 샘플을 보기 전에 동일한 정확성 프로브를 통과하므로, 어느 것에서든 `exactness_declined`가 나타날 수 있습니다.
+정책이 보고할 수 있는 조합은 싱글톤 MTP 패밀리입니다. assistant drafter를 쓰는 Gemma 4, `qwen3_5_mtp` 헤드를 쓰는 Qwen 3.5 / 3.6 / 3.8, 네이티브 헤드를 쓰는 Qwen3.8-Flash-Next(`qwen4_exp`)(`mtp.*` 텐서를 유지하는 타깃 변환에 포함되어 drafter로 다시 전달되거나(이슈 #2917), 분리된 `qwen4_exp_mtp` 디렉터리로 제공됨; 이슈 #2880, mlx-vlm의 `split_qwen4_exp_mtp` 또는 이 포트가 검증된 drafter인 리비전 `be6e2bc325d41ac7858b99269a96c495349b494d`의 `sh0wie/Qwen3.8-Flash-Next-MTP-Drafter-MLX-bf16`으로 획득 가능하며, 하나의 대기 롤백 블록을 유지하고 바인드 전에 `hc_count`가 다른 타깃을 거부함), 같은 헤드가 체크포인트에 포함되어 drafter로 다시 전달되는 Qwen4-35B-A3B(`qwen4_moe`)(이슈 #3769), 체크포인트에 포함된 `mtp.safetensors`를 쓰는 Inkling, 체크포인트에 헤드가 번들되어 drafter로 다시 전달되는 Nemotron-H(Nemotron 3.5 Super VL)(이슈 #3260), `mlxcel split-mtp`가 추출하는 `glm4_moe_lite_mtp` 블록을 쓰는 GLM-4.7-Flash(`glm4_moe_lite`)(issue #1326), 그리고 체크포인트에 번들된 `mtp.*` 헤드가 drafter로 다시 전달되는 Mellum 2.1(`mellum`)(이슈 #3263)입니다. 이들 모두 정책이 샘플을 보기 전에 동일한 정확성 프로브를 통과하므로, 어느 것에서든 `exactness_declined`가 나타날 수 있습니다.
 
 두 가지 커널 선택 모두에서 정확성 프로브에 실패하는 조합이 있는 세대 15+ 호스트(M3 Ultra와 M5 Max에서 Gemma 4 31B + bf16 assistant 조합으로 측정됨, issue #1279):
 
