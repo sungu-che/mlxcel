@@ -56,6 +56,12 @@ mlxcel-server -m mlx-community/Qwen3.5-0.8B-4bit \
 두 가지 별칭은 마이그레이션 시 중요한 예외입니다. `/completions`와 `/embeddings`는 이제 네이티브 `llama-server` 스키마를 반환합니다.
 OpenAI 객체를 기대하는 클라이언트는 `/v1/completions`와 `/v1/embeddings`를 사용해야 합니다.
 
+`POST /v1/chat/completions`와 `POST /v1/messages`는 유효 모델 컨텍스트에 여유가 남지 않는 히스토리를 압축(compaction)합니다.
+배치 스케줄러는 생성 admission 중 미디어 프롬프트를 확장한 뒤에 검사합니다.
+두 엔드포인트 모두 `context_management`를 받아 더 이른 토큰 임계값을 지정하거나 `[]`로 옵트아웃할 수 있습니다.
+압축은 응답이 시작되기 전에 완료되며 일반 JSON 또는 SSE 응답 스키마를 그대로 사용합니다.
+[Chat Completions와 Messages 압축](responses-api.md#chat-completions-and-messages-compaction)을 참조하십시오.
+
 `POST /v1/completions`는 `prompt`를 문자열 또는 정확히 문자열 하나를 담은 배열로 받습니다.
 예를 들어 `"prompt": ["Hello"]`는 스트리밍과 비스트리밍 요청 모두에서 `"prompt": "Hello"`와 똑같이 처리됩니다.
 빈 배열이나 프롬프트가 여러 개인 배열은 `invalid_request_error` JSON 본문과 함께 HTTP 400을 반환하므로, 요청마다 프롬프트를 하나씩 보내십시오.
@@ -66,6 +72,8 @@ OpenAI 객체를 기대하는 클라이언트는 `/v1/completions`와 `/v1/embed
 프롬프트 배칭, 토큰 ID 입력, 여러 선택지(`n > 1`)는 별도의 후속 작업으로 남아 있습니다.
 
 `/v1/chat/completions`, `/v1/responses`, `/v1/messages`, 그리고 `/v1/messages/count_tokens`는 `/v1`이 없는 해당 별칭들과 함께, 파싱할 수 없는 요청 본문에 대해 `/v1/completions`와 동일한 방식으로 응답합니다. 가용성 확인, 디스패치 또는 스트리밍 설정 전에 파서의 메시지를 담은 1 KiB로 잘린 `invalid_request_error` JSON 본문으로 응답합니다. 잘못되었거나 빈 JSON, 그리고 `model`과 같이 누락되거나 타입이 잘못된 필드는 HTTP 400을 반환하며, 누락되었거나 JSON이 아닌 `Content-Type`은 HTTP 415를 반환합니다. Anthropic 라우트는 자체 오류 엔벌로프인 `{"type": "error", "error": {...}}`를 사용하며, `count_tokens`는 `/v1/messages`와 정확히 동일하게 응답합니다. 분리형(disaggregated) HTTP 라우터의 `/v1/chat/completions`도 크기 제한을 초과한 본문에 대한 HTTP 413을 포함하여 동일하게 동작합니다. 단일 노드 서버에서는 서버 전반의 단일 계층이 Anthropic 라우트를 포함한 모든 HTTP 413에 대해 OpenAI 엔벌로프로 응답합니다.
+
+비디오 입력은 요청당 `--max-video-decode-bytes`(기본값 4 GiB, 환경 변수 `MLXCEL_VIDEO_MAX_DECODE_BYTES`)로 제한되며, 이는 요청 내 모든 클립의 디코드된 프레임 바이트 합계입니다. 네이티브 비디오 패밀리는 프로세서가 사용하는 크기보다 큰 프레임을 ffmpeg가 디코드하는 동안 다운스케일하며, 예산은 그 디코드된 크기로 계산됩니다. 예산을 초과한 요청은 어떤 프레임도 디코드되기 전에 코드 `video_decode_budget_exceeded`와 함께 HTTP 400을 받으며, 메시지에는 요청된 바이트와 허용된 바이트, 프레임 수, 디코드 해상도, 그리고 플래그 이름이 담깁니다. 다른 비디오 제한은 [`environment-variables.md`](environment-variables.md)를 참조하십시오.
 
 `compat/llama-server/b10621/` 아래에 체크인된 b10621 매니페스트가 공식 호환성 목록입니다.
 고정된(pinned) 모든 옵션, 라우트, 네이티브 completion 필드를 지원(supported), 별칭(aliased), 해당 없음(not applicable),
@@ -101,6 +109,48 @@ Claude Code는 시스템 프롬프트를 `x-anthropic-billing-header` 스탬프�
 
 스케줄러와 분리형(disaggregated) 서빙에 대한 자세한 내용은 [`CONTINUOUS_BATCHING.md`](CONTINUOUS_BATCHING.md)를,
 KV cache 모드는 [`turbo-kv-cache.md`](turbo-kv-cache.md)를 참조하십시오.
+
+### External prefix tier
+
+`--external-prefix-dir DIR`(기본값은 꺼짐)은 프롬프트 캐시 뒤에 두 번째 계층을 추가합니다. 전체 프롬프트 chunk를 비공개 디렉터리에 게시(publish)하고, 디렉터리, 모델 콘텐츠, namespace, KV 레이아웃을 공유하는 어떤 프로세스에서든 복원합니다. 그러면 프리픽스가 로컬 eviction과 서버 재시작 후에도 유지되며, 요청은 복원된 프리픽스 뒤의 부분만 prefill합니다. 설계: [ADR 0011](adr/0011-external-prefix-kv.md).
+
+```bash
+mlxcel-server -m Qwen2.5-0.5B-Instruct-bf16 --parallel 4 \
+  --external-prefix-dir /var/cache/mlxcel-prefix \
+  --external-prefix-namespace team-a --metrics
+```
+
+로컬 프롬프트 캐시를 항상 먼저 조회하며 그 히트는 유지됩니다. 스토어는 로컬 히트보다 블록 정렬된 토큰을 더 많이 덮을 수 있을 때만 조회하고, 로컬 경계를 넘는 chunk만 읽습니다. 스토리지 I/O는 별도의 스레드에서 실행되며 스케줄러는 이를 기다리지 않습니다. 요청은 다른 요청이 계속 디코딩하는 동안 복원을 최대 `--external-prefix-restore-timeout-ms`까지만 기다린 뒤 로컬 경계부터 prefill합니다. 대기 중인 요청은 prefill 큐 제한에 포함되므로, 큐로 돌아올 때 "queue full"로 거부되는 일은 없습니다. 프롬프트가 정확히 일치하는 히트에서도 로컬 히트와 마찬가지로 마지막 토큰은 다시 계산합니다.
+
+범위: paged FP16 KV 백엔드(배칭 서버가 기본으로 선택)를 사용하는 full-attention dense-KV 패밀리(Qwen, Llama)의 텍스트 전용 요청. 양자화 KV 모드, 모델이 직접 관리하는(model-owned) 패밀리, recurrent 및 sliding-window 패밀리, 런타임 LoRA 스케일, 멀티모달 프롬프트는 지원되지 않으며, 범위 밖의 요청은 이 계층을 건너뜁니다. 모델 로드 전에 지원되지 않음을 알 수 있는 구성(양자화 KV 모드, dense decode 백엔드, 비활성화된 프롬프트 캐시, 32의 배수가 아닌 chunk 크기)은 커맨드라인 오류이며 서버가 시작되지 않습니다. 로드 후에야 판단할 수 있는 모델이나 설정(모델 패밀리, 런타임 LoRA, prefill 전용 또는 decode 전용 노드 역할)은 모델 로드 실패와 같이 처리됩니다. 즉 오류를 로그에 남기고, 서버는 이 계층 없이 서빙하는 대신 추론 요청에 오류로 응답합니다.
+
+| 플래그 | 기본값 | 의미 |
+|------|---------|---------|
+| `--external-prefix-dir DIR` | 미설정(꺼짐) | 이 계층의 비공개 디렉터리. `MLXCEL_EXTERNAL_PREFIX_DIR`도 사용할 수 있습니다. |
+| `--external-prefix-namespace NAME` | `default` | 모든 키에 포함되는 배포 namespace. `MLXCEL_EXTERNAL_PREFIX_NAMESPACE`도 사용할 수 있습니다. |
+| `--external-prefix-chunk-tokens N` | `256` | chunk당 토큰 수이며 32토큰 KV 블록의 배수입니다. 가득 찬 chunk만 게시됩니다. |
+| `--external-prefix-quota-bytes N` | `4294967296` | 디렉터리 바이트 쿼터. 가장 오래 사용되지 않은 chunk부터 eviction됩니다. |
+| `--external-prefix-ttl-seconds N` | `86400` | 이 시간 동안 조회되지 않은 chunk는 만료됩니다. |
+| `--external-prefix-staging-bytes N` | `268435456` | 읽기와 쓰기가 한 번에 스테이징할 수 있는 호스트 바이트 수. |
+| `--external-prefix-restore-timeout-ms N` | `1000` | 요청이 복원을 기다리는 최대 시간. |
+| `--external-prefix-max-pending-reads N` | `8` | 진행 중인 복원 수. 초과하는 요청은 이 계층을 건너뜁니다. |
+| `--external-prefix-max-pending-writes N` | `16` | 대기 중인 게시 수. 초과하는 게시는 버려집니다. |
+| `--external-prefix-weights-revision REV` | 콘텐츠 해시 | 변하지 않는 가중치 리비전(예: hub 커밋). 설정하지 않으면 서버가 시작 시 가중치 파일을 한 번 해시합니다. |
+
+키는 namespace, 가중치·tokenizer·chat template·어댑터 파일의 내용, 요청의 template 입력, 토큰, 그리고 요소 타입(`float16` 또는 `bfloat16`)을 포함한 KV 레이아웃을 결합합니다. 표시용 모델 이름과 세션 키는 키에 포함되지 않으므로, 디렉터리와 namespace를 공유하는 레플리카는 프리픽스를 공유합니다. 결합된 입력이 하나라도 다르면 미스입니다. chunk 다이제스트는 무결성을 보호할 뿐 진본성(authenticity)을 보장하지 않습니다. 디렉터리를 배포 내부에서만 접근할 수 있게 비공개로 유지하고(디렉터리는 `0700`, 파일은 `0600`으로 생성됨), 테넌트마다 별도의 namespace 또는 디렉터리를 사용하십시오. 시작 시 다른 사용자 소유이거나 그룹 또는 기타 계정이 쓸 수 있는 디렉터리, 그리고 상위 디렉터리(`/`까지) 중 서빙 사용자나 root가 아닌 계정이 소유하거나 그룹 또는 기타 계정이 쓸 수 있는 것이 있는 디렉터리는 거부됩니다(`/tmp`와 같은 root 소유의 sticky 디렉터리는 허용됨). 이미 존재하는 디렉터리는 모드를 유지하므로, 거부된 디렉터리는 `chmod go-w`로 고치십시오. 이 검사로 시작 이후 경로 구성 요소를 바꿀 수 있는 것은 서빙 사용자나 root뿐입니다. 수집(collection)과 쿼터 eviction은 디렉터리 안에서 발견한 링크를 따라가지 않습니다.
+
+게시는 선택적인 작업입니다. 스테이징, 쓰기 큐 또는 쿼터가 가득 차면 chunk는 버려지고 집계됩니다. 파일은 임시 이름으로 쓰고 fsync한 뒤 rename하며, chunk는 manifest가 마지막으로 링크될 때에만 보이게 됩니다. 그 전에 크래시가 나면 리더가 히트할 수 있는 것이 남지 않으며, 다음 시작 때 잔여물을 수집합니다. 정상 종료(graceful shutdown) 시 대기 중인 쓰기가 커밋되도록 최대 10초를 줍니다.
+
+`/metrics`에는 `mlxcel_external_prefix_*` 계열이, `/v1/cache/stats`에는 `external_prefix` 객체가 추가됩니다. 주목할 항목:
+
+| 메트릭 | 의미 |
+|--------|---------|
+| `mlxcel_external_prefix_tokens_adopted_total` | 복원된 프리픽스가 연결되어 건너뛴 프롬프트 토큰 수. 재사용의 척도는 조회 카운터가 아니라 이 값입니다. |
+| `mlxcel_external_prefix_suffix_tokens_total` | 해당 요청들이 여전히 prefill한 프롬프트 토큰 수. |
+| `mlxcel_external_prefix_fallbacks_total{reason}` | 스토어를 조회한 뒤 로컬 경계부터 prefill한 요청: `miss`, `timeout`, `cancelled`, `corrupt`, `store_error`, `staging_full`, `read_backpressure`, `no_capacity`, `capacity_lost`, `local_boundary_moved`, `attach_failed`. |
+| `mlxcel_external_prefix_chunks_published_total`, `..._publish_dropped_total{reason}` | 커밋된 chunk 수와 사유별로 버려진 게시 수. |
+| `mlxcel_external_prefix_pending_reads`, `..._pending_writes`, `..._staging_bytes`, `..._reserved_blocks` | 진행 중인 제한된 작업량. |
+| `mlxcel_external_prefix_last_manifest_frontier_tokens`, `..._last_verified_frontier_tokens`, `..._last_attached_frontier_tokens` | 가장 최근의 복원이 각 단계에서 어디까지 도달했는지. |
 
 ## 멀티 모델 라우터 모드
 
