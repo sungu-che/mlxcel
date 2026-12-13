@@ -3,15 +3,15 @@
     "repo": "lablup/mlxcel",
     "ref": "main",
     "dir": "docs",
-    "commit": "886bd266fc35ef72afceefb119357a9e8b4b1113",
-    "commitDate": "2026-12-11T07:59:19Z"
+    "commit": "82c551ceb8673a91e9bb9291286413bc7a3746df",
+    "commitDate": "2026-12-13T16:40:34Z"
   },
   "files": [
     {
       "name": "mtp-policy-api.md",
       "slug": "mtp-policy-api",
       "title": "Adaptive MTP policy API (`/v1/internal/mtp-policy`)",
-      "size": 14986
+      "size": 15097
     },
     {
       "name": "architecture.md",
@@ -53,7 +53,7 @@
       "name": "CONTINUOUS_BATCHING.md",
       "slug": "CONTINUOUS_BATCHING",
       "title": "Continuous batching and disaggregated serving",
-      "size": 135990
+      "size": 147184
     },
     {
       "name": "dense-prediction.md",
@@ -65,7 +65,7 @@
       "name": "distributed.md",
       "slug": "distributed",
       "title": "Distributed inference",
-      "size": 60092
+      "size": 60100
     },
     {
       "name": "docker.ko.md",
@@ -83,7 +83,7 @@
       "name": "environment-variables.md",
       "slug": "environment-variables",
       "title": "Environment variables",
-      "size": 349293
+      "size": 359935
     },
     {
       "name": "sparse-paged-decode.md",
@@ -125,7 +125,7 @@
       "name": "llama-server-compat.md",
       "slug": "llama-server-compat",
       "title": "llama-server compatibility boundary (b10621)",
-      "size": 165223
+      "size": 167299
     },
     {
       "name": "macos-memory.md",
@@ -179,7 +179,7 @@
       "name": "audio-api.md",
       "slug": "audio-api",
       "title": "OpenAI audio API (`/v1/audio`)",
-      "size": 20018
+      "size": 20505
     },
     {
       "name": "responses-api.md",
@@ -233,7 +233,7 @@
       "name": "supported-models.md",
       "slug": "supported-models",
       "title": "Supported models",
-      "size": 475099
+      "size": 478323
     },
     {
       "name": "temperature-0-block-history-flip.md",
@@ -263,7 +263,7 @@
       "name": "turbo-kv-cache.md",
       "slug": "turbo-kv-cache",
       "title": "TurboQuant KV cache",
-      "size": 68640
+      "size": 68807
     },
     {
       "name": "decisions.md",
