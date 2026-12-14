@@ -3,7 +3,7 @@
     {
       "name": "CONTINUOUS_BATCHING.md",
       "slug": "CONTINUOUS_BATCHING",
-      "titleKo": "One secret, shared by all three processes (copy it to every host in a"
+      "titleKo": "Continuous batching과 disaggregated serving"
     },
     {
       "name": "README.md",

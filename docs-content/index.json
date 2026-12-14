@@ -3,15 +3,15 @@
     "repo": "lablup/mlxcel",
     "ref": "main",
     "dir": "docs",
-    "commit": "82c551ceb8673a91e9bb9291286413bc7a3746df",
-    "commitDate": "2026-12-13T16:40:34Z"
+    "commit": "3b9e5e2525dd9640e7c2f33a6d2c2e78d1326116",
+    "commitDate": "2026-12-14T18:23:35Z"
   },
   "files": [
     {
       "name": "mtp-policy-api.md",
       "slug": "mtp-policy-api",
       "title": "Adaptive MTP policy API (`/v1/internal/mtp-policy`)",
-      "size": 15097
+      "size": 15451
     },
     {
       "name": "architecture.md",
@@ -53,7 +53,7 @@
       "name": "CONTINUOUS_BATCHING.md",
       "slug": "CONTINUOUS_BATCHING",
       "title": "Continuous batching and disaggregated serving",
-      "size": 147184
+      "size": 151229
     },
     {
       "name": "dense-prediction.md",
@@ -83,7 +83,7 @@
       "name": "environment-variables.md",
       "slug": "environment-variables",
       "title": "Environment variables",
-      "size": 359935
+      "size": 402721
     },
     {
       "name": "sparse-paged-decode.md",
@@ -96,6 +96,12 @@
       "slug": "gelu-call-sites",
       "title": "GELU call sites and the upstream activation each one ports",
       "size": 82154
+    },
+    {
+      "name": "rocm-cohort-prefill.md",
+      "slug": "rocm-cohort-prefill",
+      "title": "Gemma 4 cohort prefill on gfx1151 (#3983)",
+      "size": 12126
     },
     {
       "name": "image-generation.md",
@@ -125,7 +131,7 @@
       "name": "llama-server-compat.md",
       "slug": "llama-server-compat",
       "title": "llama-server compatibility boundary (b10621)",
-      "size": 167299
+      "size": 168004
     },
     {
       "name": "macos-memory.md",
@@ -143,7 +149,7 @@
       "name": "README.md",
       "slug": "README",
       "title": "mlxcel documentation layout",
-      "size": 10536
+      "size": 10841
     },
     {
       "name": "adding-models.md",
@@ -164,6 +170,12 @@
       "size": 14150
     },
     {
+      "name": "music-generation.md",
+      "slug": "music-generation",
+      "title": "Music generation",
+      "size": 18461
+    },
+    {
       "name": "nemotron-voicechat.md",
       "slug": "nemotron-voicechat",
       "title": "Nemotron VoiceChat",
@@ -179,13 +191,19 @@
       "name": "audio-api.md",
       "slug": "audio-api",
       "title": "OpenAI audio API (`/v1/audio`)",
-      "size": 20505
+      "size": 22232
     },
     {
       "name": "responses-api.md",
       "slug": "responses-api",
       "title": "OpenAI Responses API subset (`/v1/responses`)",
-      "size": 71588
+      "size": 71856
+    },
+    {
+      "name": "rocm-paired-benchmark.md",
+      "slug": "rocm-paired-benchmark",
+      "title": "Paired ROCm benchmarks for #3981",
+      "size": 6807
     },
     {
       "name": "python-client.md",
@@ -206,6 +224,12 @@
       "size": 3888
     },
     {
+      "name": "rocm-qmm-sweep.md",
+      "slug": "rocm-qmm-sweep",
+      "title": "ROCm QMM projection sweep",
+      "size": 5033
+    },
+    {
       "name": "docker.md",
       "slug": "docker",
       "title": "Running mlxcel in Docker",
@@ -221,7 +245,7 @@
       "name": "server-features.md",
       "slug": "server-features",
       "title": "Server features and deployment guide",
-      "size": 39858
+      "size": 41890
     },
     {
       "name": "speculative-acceptance.md",
@@ -233,7 +257,7 @@
       "name": "supported-models.md",
       "slug": "supported-models",
       "title": "Supported models",
-      "size": 478323
+      "size": 487509
     },
     {
       "name": "temperature-0-block-history-flip.md",
@@ -260,6 +284,12 @@
       "size": 21503
     },
     {
+      "name": "tuning-profiles.md",
+      "slug": "tuning-profiles",
+      "title": "Tuning profiles",
+      "size": 18723
+    },
+    {
       "name": "turbo-kv-cache.md",
       "slug": "turbo-kv-cache",
       "title": "TurboQuant KV cache",
@@ -269,7 +299,7 @@
       "name": "decisions.md",
       "slug": "decisions",
       "title": "Typed decisions API and CLI",
-      "size": 44742
+      "size": 44775
     },
     {
       "name": "vision-model-scope.md",
