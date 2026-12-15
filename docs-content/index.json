@@ -3,8 +3,8 @@
     "repo": "lablup/mlxcel",
     "ref": "main",
     "dir": "docs",
-    "commit": "3b9e5e2525dd9640e7c2f33a6d2c2e78d1326116",
-    "commitDate": "2026-12-14T18:23:35Z"
+    "commit": "967ace26c2d39931c60ab2738c343d4855eaed57",
+    "commitDate": "2026-12-15T17:41:59Z"
   },
   "files": [
     {
@@ -44,6 +44,12 @@
       "size": 9954
     },
     {
+      "name": "choosing-a-checkpoint.md",
+      "slug": "choosing-a-checkpoint",
+      "title": "Choosing a checkpoint",
+      "size": 2371
+    },
+    {
       "name": "code-guidelines.md",
       "slug": "code-guidelines",
       "title": "Code Modification Guidelines",
@@ -53,7 +59,7 @@
       "name": "CONTINUOUS_BATCHING.md",
       "slug": "CONTINUOUS_BATCHING",
       "title": "Continuous batching and disaggregated serving",
-      "size": 151229
+      "size": 151886
     },
     {
       "name": "dense-prediction.md",
@@ -83,7 +89,7 @@
       "name": "environment-variables.md",
       "slug": "environment-variables",
       "title": "Environment variables",
-      "size": 402721
+      "size": 402834
     },
     {
       "name": "sparse-paged-decode.md",
@@ -113,7 +119,7 @@
       "name": "installation.md",
       "slug": "installation",
       "title": "Installation",
-      "size": 130241
+      "size": 130605
     },
     {
       "name": "kubernetes.ko.md",
@@ -149,7 +155,7 @@
       "name": "README.md",
       "slug": "README",
       "title": "mlxcel documentation layout",
-      "size": 10841
+      "size": 10963
     },
     {
       "name": "adding-models.md",
@@ -173,7 +179,7 @@
       "name": "music-generation.md",
       "slug": "music-generation",
       "title": "Music generation",
-      "size": 18461
+      "size": 19699
     },
     {
       "name": "nemotron-voicechat.md",
@@ -197,7 +203,7 @@
       "name": "responses-api.md",
       "slug": "responses-api",
       "title": "OpenAI Responses API subset (`/v1/responses`)",
-      "size": 71856
+      "size": 73164
     },
     {
       "name": "rocm-paired-benchmark.md",
@@ -242,10 +248,16 @@
       "size": 18344
     },
     {
+      "name": "sensenova-loop-row-2794.md",
+      "slug": "sensenova-loop-row-2794",
+      "title": "SenseNova-Loop-9B row 2794: a bf16 split sensitivity (#3961)",
+      "size": 9204
+    },
+    {
       "name": "server-features.md",
       "slug": "server-features",
       "title": "Server features and deployment guide",
-      "size": 41890
+      "size": 43636
     },
     {
       "name": "speculative-acceptance.md",
@@ -257,7 +269,7 @@
       "name": "supported-models.md",
       "slug": "supported-models",
       "title": "Supported models",
-      "size": 487509
+      "size": 492745
     },
     {
       "name": "temperature-0-block-history-flip.md",
@@ -287,7 +299,7 @@
       "name": "tuning-profiles.md",
       "slug": "tuning-profiles",
       "title": "Tuning profiles",
-      "size": 18723
+      "size": 20332
     },
     {
       "name": "turbo-kv-cache.md",
