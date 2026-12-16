@@ -3,8 +3,8 @@
     "repo": "lablup/mlxcel",
     "ref": "main",
     "dir": "docs",
-    "commit": "967ace26c2d39931c60ab2738c343d4855eaed57",
-    "commitDate": "2026-12-15T17:41:59Z"
+    "commit": "08a502346658b66b1e6b5cca300d6f6488f35e32",
+    "commitDate": "2026-12-16T04:04:24Z"
   },
   "files": [
     {
@@ -59,7 +59,7 @@
       "name": "CONTINUOUS_BATCHING.md",
       "slug": "CONTINUOUS_BATCHING",
       "title": "Continuous batching and disaggregated serving",
-      "size": 151886
+      "size": 152009
     },
     {
       "name": "dense-prediction.md",
@@ -71,7 +71,7 @@
       "name": "distributed.md",
       "slug": "distributed",
       "title": "Distributed inference",
-      "size": 60100
+      "size": 63743
     },
     {
       "name": "docker.ko.md",
@@ -89,7 +89,7 @@
       "name": "environment-variables.md",
       "slug": "environment-variables",
       "title": "Environment variables",
-      "size": 402834
+      "size": 403738
     },
     {
       "name": "sparse-paged-decode.md",
@@ -203,7 +203,7 @@
       "name": "responses-api.md",
       "slug": "responses-api",
       "title": "OpenAI Responses API subset (`/v1/responses`)",
-      "size": 73164
+      "size": 73591
     },
     {
       "name": "rocm-paired-benchmark.md",
@@ -227,7 +227,7 @@
       "name": "releasing.md",
       "slug": "releasing",
       "title": "Releasing mlxcel",
-      "size": 3888
+      "size": 3920
     },
     {
       "name": "rocm-qmm-sweep.md",
@@ -257,7 +257,13 @@
       "name": "server-features.md",
       "slug": "server-features",
       "title": "Server features and deployment guide",
-      "size": 43636
+      "size": 50380
+    },
+    {
+      "name": "mooncake-store.md",
+      "slug": "mooncake-store",
+      "title": "Sharing prompt prefixes with Mooncake Store",
+      "size": 8563
     },
     {
       "name": "speculative-acceptance.md",
@@ -269,7 +275,7 @@
       "name": "supported-models.md",
       "slug": "supported-models",
       "title": "Supported models",
-      "size": 492745
+      "size": 493616
     },
     {
       "name": "temperature-0-block-history-flip.md",
