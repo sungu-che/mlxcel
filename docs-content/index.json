@@ -3,8 +3,8 @@
     "repo": "lablup/mlxcel",
     "ref": "main",
     "dir": "docs",
-    "commit": "08a502346658b66b1e6b5cca300d6f6488f35e32",
-    "commitDate": "2026-12-16T04:04:24Z"
+    "commit": "a8dae43881fd175a3cff7e8689b6be06cd1e6149",
+    "commitDate": "2026-12-16T23:51:25Z"
   },
   "files": [
     {
@@ -203,7 +203,7 @@
       "name": "responses-api.md",
       "slug": "responses-api",
       "title": "OpenAI Responses API subset (`/v1/responses`)",
-      "size": 73591
+      "size": 75178
     },
     {
       "name": "rocm-paired-benchmark.md",
@@ -257,7 +257,7 @@
       "name": "server-features.md",
       "slug": "server-features",
       "title": "Server features and deployment guide",
-      "size": 50380
+      "size": 52772
     },
     {
       "name": "mooncake-store.md",
@@ -275,7 +275,7 @@
       "name": "supported-models.md",
       "slug": "supported-models",
       "title": "Supported models",
-      "size": 493616
+      "size": 493980
     },
     {
       "name": "temperature-0-block-history-flip.md",
