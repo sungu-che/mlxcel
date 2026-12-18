@@ -3,8 +3,8 @@
     "repo": "lablup/mlxcel",
     "ref": "main",
     "dir": "docs",
-    "commit": "a8dae43881fd175a3cff7e8689b6be06cd1e6149",
-    "commitDate": "2026-12-16T23:51:25Z"
+    "commit": "92d4f9bb816c93ed911668ec8b52d8ba9e3667fa",
+    "commitDate": "2026-12-18T07:51:13Z"
   },
   "files": [
     {
@@ -275,7 +275,7 @@
       "name": "supported-models.md",
       "slug": "supported-models",
       "title": "Supported models",
-      "size": 493980
+      "size": 494879
     },
     {
       "name": "temperature-0-block-history-flip.md",
