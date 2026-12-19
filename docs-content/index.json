@@ -3,8 +3,8 @@
     "repo": "lablup/mlxcel",
     "ref": "main",
     "dir": "docs",
-    "commit": "92d4f9bb816c93ed911668ec8b52d8ba9e3667fa",
-    "commitDate": "2026-12-18T07:51:13Z"
+    "commit": "b92634d8dbf745aa5f9b193d2d28945d7e2f789f",
+    "commitDate": "2026-12-19T00:41:10Z"
   },
   "files": [
     {
@@ -89,7 +89,7 @@
       "name": "environment-variables.md",
       "slug": "environment-variables",
       "title": "Environment variables",
-      "size": 403738
+      "size": 404233
     },
     {
       "name": "sparse-paged-decode.md",
@@ -161,7 +161,7 @@
       "name": "adding-models.md",
       "slug": "adding-models",
       "title": "Model Addition Guide",
-      "size": 31804
+      "size": 33432
     },
     {
       "name": "model-catalog.md",
@@ -275,7 +275,7 @@
       "name": "supported-models.md",
       "slug": "supported-models",
       "title": "Supported models",
-      "size": 494879
+      "size": 496519
     },
     {
       "name": "temperature-0-block-history-flip.md",
