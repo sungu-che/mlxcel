@@ -69,7 +69,7 @@
 
 | `state` | 의미 |
 |---------|---------|
-| `settled` | 이 프로세스에서 측정되었거나 영속화된 hint에서 복원된 판정이 적용 중입니다. `verdict`가 어느 쪽인지 알려 줍니다. |
+| `settled` | 이 프로세스에서 측정되었거나 영속화된 hint에서 복원된 판정이 적용 중입니다. `verdict`가 어느 쪽인지 알려 줍니다. 영속화된 hint는 타깃의 verify 계획이 판정이 내려진 계획과 일치할 때만 복원됩니다(이슈 #3960). `MLXCEL_GEMV_ROWS=0` 또는 `MLXCEL_MTP_VERIFY_BLOCK=0`이 설정되거나 해제되면 Nemotron-H 페어링은 이전 판정 대신 다시 `profiling`을 보고합니다. |
 | `profiling` | 아직 샘플을 누적하는 중입니다. 판정은 아직 없으며, `samples_remaining`이 필요한 단일 요청 생성이 몇 번 더 남았는지 알려 줍니다. 그동안 MTP는 정책 수준에서 강제로 켜지므로 `mtp_enabled`는 `true`입니다. 제한: 정책 아래의 요청별 런타임 게이트(타깃 지원, 시퀀스별 capability 검사)가 모든 burst 시도를 거부하면 샘플이 기록되지 않으며 이 상태가 `samples: 0`으로 지속됩니다. 이러한 고갈의 구조적 사례 하나인 정확성 프로브 거부는 issue #1298 이후 `exactness_declined`로 보고됩니다. |
 | `exactness_declined` | 런타임 정확성 프로브가 해당 조합을 거부했습니다. 이 하드웨어에서는 사용 가능한 어떤 커널 선택으로도 multi-token verify 블록이 단일 토큰 체인과 바이트 단위로 동일하지 않으므로, B=1 burst가 디스패치되지 않고 요청은 기존 decode로 처리됩니다. `decline_detail`에 프로브의 이유가 담기고, `mtp_enabled`는 `false`이며, 판정은 영원히 도착하지 않으므로 `profiling`이 아닌 것입니다. `MLXCEL_MTP_ALLOW_INEXACT=1`은 그래도 실행하도록 선택하지만, temperature 0 바이트 동일성 계약을 포기하게 됩니다. |
 | `forced` | `MLXCEL_ENABLE_MTP_B1`이 결정을 고정했습니다. 프로파일링도 측정도 이루어지지 않았으므로 `verdict`, `acceptance_rate`, `samples`에는 측정값이 없습니다. `mtp_enabled`는 여전히 고정 결과가 무엇으로 해석되었는지를 보고합니다. |
@@ -83,7 +83,7 @@
 |----------|---------|
 | `no_mtp_dispatch` | 서버에 MTP speculative 디스패치가 없습니다. drafter가 제공되지 않았거나 drafter가 다른 종류의 speculative로 해석되었습니다. B=1 MTP burst가 실행되지 않으므로 `mtp_enabled`는 `false`입니다. |
 | `dflash_dispatch` | 서버가 DFlash 종류의 페어링을 서빙합니다(예: 번들된 DSpark drafter를 쓰는 Inkling 2, `--draft-model`이 타깃 디렉터리로 설정됨). 적응형 정책은 MTP burst만 관리하므로 아무것도 프로파일링되지 않고 `mtp_enabled`는 `false`이지만, `target`, `drafter`, `hardware`, `block_size`는 DFlash 페어링을 가리키며 블록 대 체인 정확성 프로브는 통과했습니다. 프로브가 거부된 DFlash 페어링은 대신 `exactness_declined`를 보고합니다. |
-| `adaptive_disabled` | `MLXCEL_MTP_ADAPTIVE`가 꺼져 있어 측정도 영속화도 이루어지지 않습니다. 대신 B=1 burst를 결정하는 것은 `MLXCEL_ENABLE_MTP_B1`이 함께 설정된 경우(운영자 고정), 그렇지 않으면 하드웨어별 정적 게이트입니다(CUDA에서 이 게이트는 verify 블록이 가중치 읽기를 배치 처리하는 타깃인 Nemotron-H만 활성화합니다, 이슈 #3929). `mtp_enabled`는 둘 중 결정한 쪽을 보고합니다. |
+| `adaptive_disabled` | `MLXCEL_MTP_ADAPTIVE`가 꺼져 있어 측정도 영속화도 이루어지지 않습니다. 대신 B=1 burst를 결정하는 것은 `MLXCEL_ENABLE_MTP_B1`이 함께 설정된 경우(운영자 고정), 그렇지 않으면 하드웨어별 정적 게이트입니다. CUDA에서 이 게이트는 verify 블록이 완전히 배치된 계획으로 실행됨이 입증된 Nemotron-H 타깃만 활성화하며(이슈 #3929, #3960), router나 RoPE를 행별로 실행하는 하위 계획은 거부합니다. `mtp_enabled`는 둘 중 결정한 쪽을 보고합니다. |
 | `worker_not_ready` | 아직 어떤 배치 워커도 정책 상태를 게시하지 않았습니다. 모델이 아직 로딩 중이며 일시적인 상태입니다. 모든 워커 변형은 시작 시 게시하며, MTP 경로가 아예 없는 레거시 단일 시퀀스(`--no-batch`) 워커와 OpenXLA 워커도 `worker_not_ready`를 정상 상태로 남겨 두는 대신 즉시 `no_mtp_dispatch`를 게시합니다. `mtp_enabled`는 `null`입니다. |
 
 이를 구분하는 것이 이 엔드포인트의 요점입니다. 다른 프로세스에서 hint 파일을 읽어서는 구분할 수 없었습니다. 빈 디렉터리는 "아직 프로파일링 중", "MTP가 구성되지 않음", "캐시 루트가 다른 곳으로 해석됨"을 모두 한꺼번에 의미했고, 소비자는 어느 경우든 빈 화면으로 퇴화했습니다.

@@ -100,7 +100,7 @@ mlxcel-server -m Qwen3.5-0.8B-4bit \
 ```
 
 연속 배칭(continuous batching)과 프롬프트 프리픽스 캐싱은 기본적으로 활성화되어 있습니다.
-네이티브 `cache_prompt` 요청 필드를 사용하면 요청별로 조회와 기증(donation)을 모두 끌 수 있습니다.
+네이티브 `cache_prompt` 요청 필드를 사용하면 요청별로 조회와 제공(donation)을 모두 끌 수 있습니다.
 캐시 히트 시 prefill이 두 부분으로 나뉘어 수행되어 반올림 결과가 달라질 수 있으므로,
 greedy 출력이 캐시 상태에 의존하면 안 되는 경우에는 `cache_prompt: false`를 보내십시오
 ([`llama-server-compat.md`](llama-server-compat.md#재현-가능한-greedy-출력-cache_prompt-false를-보내십시오) 참조).
@@ -140,6 +140,7 @@ mlxcel-server -m Qwen2.5-0.5B-Instruct-bf16 --parallel 4 \
 
 | 플래그 | 기본값 | 의미 |
 |------|---------|---------|
+| `--external-prefix-lmcache-dir DIR` | 미설정(꺼짐) | 선택적 LMCache 브리지 소켓 디렉터리. `MLXCEL_EXTERNAL_PREFIX_LMCACHE_DIR`도 사용할 수 있습니다. |
 | `--external-prefix-dir DIR` | 미설정(꺼짐) | 티어의 비공개 디렉터리. `MLXCEL_EXTERNAL_PREFIX_DIR`도 사용할 수 있습니다. |
 | `--external-prefix-namespace NAME` | `default` | 모든 키에 바인딩되는 배포 네임스페이스. `MLXCEL_EXTERNAL_PREFIX_NAMESPACE`도 사용할 수 있습니다. |
 | `--external-prefix-chunk-tokens N` | `256` | 청크당 토큰 수이며 32토큰 KV 블록의 배수. 완전한 청크만 게시됩니다. |
@@ -174,6 +175,49 @@ mlxcel-server -m Qwen2.5-0.5B-Instruct-bf16 --parallel 4 \
 | `mlxcel_external_prefix_chunks_published_total`, `..._publish_dropped_total{reason}` | 커밋된 청크와 사유별로 버려진 게시. |
 | `mlxcel_external_prefix_pending_reads`, `..._pending_writes`, `..._staging_bytes`, `..._reserved_blocks` | 진행 중인 제한된 작업. |
 | `mlxcel_external_prefix_last_manifest_frontier_tokens`, `..._last_verified_frontier_tokens`, `..._last_attached_frontier_tokens` | 가장 최근 복원이 각 단계에서 도달한 지점. |
+
+### 선택적 LMCache 브리지 (Unix)
+
+파일시스템 티어 **대신** `--external-prefix-lmcache-dir DIR` 또는 `MLXCEL_EXTERNAL_PREFIX_LMCACHE_DIR`을 사용하십시오. 디렉터리에는 캐시가 아니라 Unix 소켓이 들어갑니다. 위의 모델, identity, 프롬프트 캐시 제한이 그대로 적용됩니다. 지원되는 청크 크기는 256 토큰뿐입니다. 파일시스템 TTL이나 쿼터는 설정하지 마십시오. 퇴출은 매니저가 제어합니다. 기본 서빙에 Python 의존성, 서브프로세스, 네트워크 연결이 추가되지 않습니다.
+
+gRPC 데이터 포트와 HTTP 제어 포트에 신뢰할 수 없는 클라이언트(다른 로컬 사용자 포함)가 접근할 수 없도록 전용의 신뢰할 수 있는 배포를 사용하십시오. 소켓 디렉터리는 서비스 계정에 비공개(0700)로 두고 상위 디렉터리도 신뢰할 수 있게 유지하십시오. 체크섬은 손상을 감지할 뿐 악의적인 치환을 감지하지는 않습니다.
+
+양쪽 환경에 같은 **LMCache 0.5.9** wheel을 설치하십시오. 예시는 Python 3.12와 PyTorch 2.14.0을 사용합니다. 각 명령은 별도 터미널에서 실행합니다.
+
+```bash
+lmcache server --transport grpc --host 127.0.0.1 --port 5555 \
+  --http-host 127.0.0.1 --http-port 8089 --chunk-size 256 \
+  --supported-transfer-mode engine_driven --l1-size-gb 1 \
+  --no-l1-use-lazy --eviction-policy LRU
+# 파일 기반 L2를 쓰려면 매니저를 시작하기 전에 다음을 추가하십시오:
+#   --l2-adapter '{"type":"fs","base_path":"/private/lmcache-l2"}'
+
+# 예시: 전역 레이어 16개, 차원 64의 KV head 8개.
+python scripts/lmcache_bridge.py /private/bridge --port 5555 --http-port 8089 \
+  --layers 16 --kv-width 512
+
+mlxcel-server -m "$MODEL" --parallel 2 --metrics \
+  --external-prefix-lmcache-dir /private/bridge \
+  --external-prefix-namespace deployment-a
+```
+
+소켓 파일이 아니라 브리지의 `ready`를 기다리십시오. 이는 버전과 청크 검사를 통과했고 매니저가 인라인 engine-driven 컨텍스트를 수락했다는 뜻입니다. 레이아웃이 맞지 않거나 소켓이 없거나 RPC가 실패하거나 복원이 만료되면 일반적인 로컬 prefill 경로를 계속 사용할 수 있습니다. 배포 geometry를 바꾼 뒤에는 브리지를 재시작하십시오. 사이드카에서는 한 번에 하나의 요청만 실행됩니다. 강제 쿼터가 있는 볼륨의 전용 매니저 디렉터리를 사용하십시오. 게시가 성공했다고 해서 디스크 내구성이 보장되는 것은 아닙니다.
+
+**매핑과 복사.** 레이어가 L개이고 KV 폭이 W이면 프레임은 `128 + L × (32 + 136 + 1024 × W)` 바이트입니다. XPM1 매니페스트 하나 뒤에 L개의 완전한 XPS1 샤드가 이어집니다. LMCache 객체 하나는 1024 바이트로 0 패딩된 프레임 하나를 CPU FP16 텐서 `[2, 1, 256, ceil(bytes / 1024)]`로 담습니다. 이는 불투명한 컨테이너이지 수치 변환이나 다른 엔진과의 교환 포맷이 아닙니다. 원래 FP16/BF16 비트 패턴과 레이아웃 지문은 그대로 유지됩니다. 네임스페이스가 바인딩된 SHA-256 체인 키는 0으로 256개까지 패딩된 8개의 합성 uint32 ID가 됩니다. 매니저는 이 ID를 고정 salt로 해시하여 프롬프트별 메트릭 레이블을 피합니다. 요청 토큰 ID는 mlxcel 밖으로 나가지 않습니다.
+
+worker는 완전한 청크를 소켓으로 직렬화하고 인라인 커밋을 기다립니다. 이는 **zero-copy가 아닙니다**. 사이드카가 청크를 버퍼링하고 gRPC가 직렬화하며, 검색 시 텐서를 복사한 뒤 매니저에 돌려줍니다. worker는 기존 큐/스테이징 예산 외에 인코딩된 프레임을 최대 하나의 스테이징 예산만큼만 보유하며, 모든 샤드를 검증한 뒤 dense 복사본을 스케줄러에 넘깁니다. 각 프레임은 128 MiB로 제한됩니다. SDK, 직렬화 버퍼, 매니저의 L1 할당을 위해 호스트 메모리를 추가로 확보하십시오. 브리지와 매니저는 별도의 메모리 제한 서비스에 두십시오.
+
+첫 번째로 누락된 청크에서 체인이 멈춥니다. 파일시스템 티어와 달리 매니저는 매니페스트만 돌려줄 수 없습니다. 따라서 root부터 연속성을 검사하면 이미 로컬에 있는 청크도 완전한 프레임을 전송합니다. worker의 읽기 바이트에는 추가로 검증된 페이로드만 집계됩니다. 기본 256 MiB 스테이징 한도는 16레이어 예시에서 인코딩된 프레임 31개, 즉 마감 시간을 고려하기 전 최대 7,936 토큰에 맞습니다. 이 frontier가 로컬 히트보다 확장되지 않으면 외부 토큰은 채택되지 않습니다. 설정된 복원 마감 시간은 샤드마다가 아니라 worker 조회 전체를 포함합니다. 요청을 중단해도 이미 진행 중인 매니저 RPC는 취소되지 않습니다.
+
+**복구와 자격 검증.** 각 SDK 대기는 5초로 제한되며, 사이드카는 1초 backoff 후 등록을 재시도합니다. HTTP 서버 버전, gRPC 청크 크기, 인라인 등록을 확인한 뒤에만 `ready <frame bytes> LMCache 0.5.9`를 로그에 남깁니다. 같은 매니저의 두 포트를 모두 사용하십시오. 브리지는 전송마다 그리고 유휴 상태에서 1초마다, 투명한 gRPC 재연결 후에도 엔진 등록을 확인합니다. 재시작하면 작업 세트를 잃을 수 있지만, 다음에 성공하는 cold prefill이 이를 다시 채울 수 있습니다. 검사가 실패해도 네이티브 코덱을 우회하지는 않습니다. 브리지에는 키별 삭제 연산이 없으므로, 퇴출되거나 네임스페이스가 바뀔 때까지 오래된 프레임이 계속 미스로 남을 수 있습니다. L1을 비우기 전에 매니저의 L2 완료 메트릭을 확인하십시오.
+
+로컬 Llama 3.2 1B Instruct 체크포인트와 디스크 볼륨의 새 출력 디렉터리로 재현하려면 브리지 환경에서 다음을 실행하십시오.
+
+```bash
+python scripts/qualify_lmcache.py /path/to/mlxcel-server "$MODEL" ./new-run
+```
+
+자체 loopback 매니저를 시작하고 요청마다 새 서버 프로세스를 사용합니다. L1과 L1을 비운 뒤의 파일시스템 L2가 모두 527개 프롬프트 토큰 중 512개를 공급하고, 로컬 히트는 0이며 15개가 prefill되는지 검사합니다. 16개의 greedy 토큰은 모두 기능을 끈 실행과 일치해야 합니다. 선택된 토큰의 log-probability는 512 토큰에서 나눈 cold 실행과 정확히 일치해야 하고, 단일 패스 cold 실행과는 0.5 이내여야 합니다(prefill 반올림 차이). 네임스페이스 격리, 잘못된 프레임, 멈춘 매니저와 중지된 매니저, cold 재시작 후 재사용도 검사합니다. 응답 JSON, 캐시 통계, Prometheus 스냅샷, 프로세스 로그는 새 디렉터리에 남습니다. 여기에는 KV 데이터가 있으므로 비공개로 취급하십시오.
 
 ## 멀티 모델 라우터 모드
 
@@ -308,11 +352,19 @@ JSON 와이어 형식이 없는 포맷(ATEM, Gemma 4, Qwen3-Coder 및 GLM 같은
 
 Llama 3.x `<|python_tag|>` 호출은 호출이 JSON 객체이든 `<|eom_id|>`로 닫히든, 비스트리밍 응답과 마찬가지로 스트리밍 `content`에서 보류됩니다. JSON tool call을 담지 않은 `<|python_tag|>` 블록은 두 모드 모두에서 `content`에서 제거되며, 태그 앞의 텍스트는 유지됩니다.
 
+Granite 3.x는 chat template이 요구하는 대로 호출을 `<|tool_call|>` 뒤에 JSON 리스트(`<|tool_call|>[{"name": ..., "arguments": {...}}]`)로 씁니다. 특수 토큰은 파서에 도달하며, 리스트는 스트리밍과 비스트리밍 모두에서 리스트의 모든 호출과 함께 `tool_calls`로 반환됩니다. 리스트는 두 모드 모두에서 닫는 대괄호까지 `content`에서 제거되며, `tools` 유무와 무관합니다. 앞뒤 텍스트는 `content`에 남습니다. 잘린 리스트는 완전한 호출들을 유지하며, 인자가 객체로 시작된 호출 안에서 끝난 경우 그 호출도 유지합니다. 다른 패밀리의 호출(`<tool_call>` 블록, 단독 `<function=`, MiniMax `<invoke name=`, 또는 `<|python_tag|>` 호출)이 리스트보다 먼저 오면 그 패밀리가 응답을 소유하고 리스트는 `content`에서만 제거됩니다. 다른 패밀리의 호출 블록 안(예: `<tool_call>` 인자에 인용되거나 `<|python_tag|>` JSON 값 안에 있는)의 `<|tool_call|>` 마커는 그 호출의 인자 일부입니다. 최종 파싱과 스트림에서 인자에 남으며, 그 블록들 밖의 리스트만 제거됩니다.
+
 Tool call id: 모델이 호출과 함께 id를 내보내면(예: Mistral `[TOOL_CALLS]` 항목의 `id` 필드) 응답은 이를 `tool_calls[].id`로 반환합니다. 모델이 id를 주지 않으면 서버가 `call_` id를 만듭니다.
 
-**스트리밍되는 tool call 인자.** `stream: true`일 때 `/v1/chat/completions`는 Hermes / Qwen JSON(`<tool_call>{...}</tool_call>`), Mistral(`[TOOL_CALLS]name[ARGS]{...}` 및 `[TOOL_CALLS] [{...}]` 목록), Llama 3 JSON(단독 또는 `<|python_tag|>` 뒤), Qwen3-Coder XML(`<function=...><parameter=...>`), DeepSeek-V4 DSML(`<｜DSML｜tool_calls><｜DSML｜invoke name="...">`)에 대해 호출의 `arguments`를 끝에 한 번에 보내는 대신 생성되는 대로 보냅니다. 호출의 첫 청크는 이름이 완성되면 `index`, `id`, `function.name`을 싣고(단독 Llama 3 JSON은 `parameters` / `arguments` 멤버를, Qwen3-Coder는 이름 뒤의 첫 본문 문자를 기다림), 이후 청크는 `function.arguments` 조각을 실습니다. 올바르게 구성된 호출의 경우, 호출의 조각들을 이어 붙이면 정확히 최종 `arguments` 문자열이 됩니다. JSON 형식에서 그 문자열은 모델 자신의 객체 텍스트이며(비스트리밍 응답도 같은 텍스트를 반환), 문자열로 인코딩된 `arguments` 값은 디코딩된 한 조각으로 도착합니다. Qwen3-Coder에서는 생성 순서의 키를 가진 압축 JSON이며, 도구 스키마가 `string`으로 지정한 파라미터는 이스케이프된 조각으로 스트리밍되고 그 밖의 값은 `</parameter>`가 도착한 뒤 한 번에 전송됩니다. DeepSeek-V4 DSML도 같은 압축 객체를 스트리밍합니다. `string="true"` 값은 텍스트 그대로의 이스케이프된 조각으로, 그 밖의 값은 `</｜DSML｜parameter>`가 도착한 뒤 한 번에 전송됩니다. 이후의 중복 DSML 파라미터가 invoke를 무효화하면 Chat은 이미 보낸 조각을 철회할 수 없습니다. 같은 이름의 유효한 형제 호출은 폐기된 호출에 덧붙이지 않고 별도로 내보냅니다. 다른 형식은 스트림 끝의 단일 청크를 유지합니다.
+**스트리밍되는 tool call 인자.** `stream: true`일 때 `/v1/chat/completions`는 Hermes / Qwen JSON(`<tool_call>{...}</tool_call>`), Mistral(`[TOOL_CALLS]name[ARGS]{...}` 및 `[TOOL_CALLS] [{...}]` 목록), Llama 3 JSON(단독 또는 `<|python_tag|>` 뒤), Granite 3.x `<|tool_call|>[{...}]` 리스트, Qwen3-Coder XML(`<function=...><parameter=...>`), DeepSeek-V4 DSML(`<｜DSML｜tool_calls><｜DSML｜invoke name="...">`)에 대해 호출의 `arguments`를 끝에 한 번에 보내는 대신 생성되는 대로 보냅니다. 호출의 첫 청크는 이름이 완성되면 `index`, `id`, `function.name`을 싣습니다. JSON 계열 호출, 즉 Hermes, Granite, Llama 3, Mistral 리스트는 인자 객체에서 시작하므로 이름만으로는 시작하지 않으며 인자 값이 객체가 아닌 경우에도 시작하지 않습니다. 따라서 최종 파싱이 버릴 호출은 스트리밍되지 않습니다. Qwen3-Coder는 이름 뒤 첫 본문 문자에서 시작합니다. 이후 청크는 `function.arguments` 조각을 실습니다. 올바르게 구성된 호출의 경우, 호출의 조각들을 이어 붙이면 정확히 최종 `arguments` 문자열이 됩니다. JSON 형식에서 그 문자열은 모델 자신의 객체 텍스트이며(비스트리밍 응답도 같은 텍스트를 반환), 문자열로 인코딩된 `arguments` 값은 디코딩된 한 조각으로 도착합니다. Qwen3-Coder에서는 생성 순서의 키를 가진 압축 JSON이며, 도구 스키마가 `string`으로 지정한 파라미터는 이스케이프된 조각으로 스트리밍되고 그 밖의 값은 `</parameter>`가 도착한 뒤 한 번에 전송됩니다. DeepSeek-V4 DSML도 같은 압축 객체를 스트리밍합니다. `string="true"` 값은 텍스트 그대로의 이스케이프된 조각으로, 그 밖의 값은 `</｜DSML｜parameter>`가 도착한 뒤 한 번에 전송됩니다. 이후의 중복 DSML 파라미터가 invoke를 무효화하면 Chat은 이미 보낸 조각을 철회할 수 없습니다. 같은 이름의 유효한 형제 호출은 폐기된 호출에 덧붙이지 않고 별도로 내보냅니다. 다른 형식은 스트림 끝의 단일 청크를 유지합니다.
 
 생성 종료 시점의 파싱이 여전히 신뢰할 수 있는 기준입니다. 호출은 이름이 선언된 도구 필터를 통과한 뒤에만 스트리밍되며, 이름이 지정된 `tool_choice`는 다른 호출을 스트림에서 완전히 제외합니다(이전처럼 `index` 슬롯은 유지). thinking 블록 안의 텍스트는 스트리밍되지 않습니다. 첫 청크의 id는 스트림 나머지 동안 그 호출의 id입니다. 모델이 제공한 Mistral 목록 `id`는 `name`보다 앞에 있을 때만 사용되며(비스트리밍 파싱과 같이 검증되고 중복이 제거됨), 그렇지 않으면 서버가 첫 청크에서 id를 만들고 이후 모델의 id는 무시됩니다. 최종 파싱이 스트리밍된 내용과 다르면(호출 수, 이름, 인자가 다름) 서버는 요청 id와 함께 `warn`을 기록하고 그 호출에 대한 추가 조각을 보내지 않으며, 파싱된 호출을 한 번에 내보냅니다. 스트리밍된 호출이 이미 자신의 슬롯을 사용했다면 새 `index`로 내보냅니다. `finish_reason`은 여전히 파싱된 호출을 따릅니다.
+
+**호출 안의 thinking 마커**(#4044). `tools`를 선언한 요청에서, 응답을 소유한 bare `<function=` 또는 `<invoke name=` 호출 안의 `<think>...</think>` 블록은 호출의 인자 일부이며, 프롬프트가 thinking 블록을 열지 않은 요청에서 호출 인자 안의 단독 `</think>`는 스트림과 비스트리밍 응답 모두에서 인자 텍스트입니다. `tools`가 없는 요청과 모든 Anthropic Messages 비스트리밍 응답도 #4067 이후 같은 규칙을 따릅니다. 전체 응답이 하나의 bare JSON tool call이면 스트림과 최종 응답 모두에서 빈 `content`를 가진 호출입니다. #4072 이후 단독 `</think>` 앞의 선언되지 않은 bare 호출은 비스트리밍 reasoning이 되지 않으며, 선두 JSON 값 앞의 공백은 최종 응답이 다듬는 것과 같이 스트림에서 제거됩니다. 단독 `</think>`가 있고 호출 블록이 없는 unprimed 응답은 의도적으로 여전히 다릅니다. 최종 응답은 닫는 마커에서 자르지만 스트림은 그렇지 않습니다. #4078 이후 `</function>`이 없는 `<function=` 블록을 감싼 `<tool_call>`은 스트림과 마찬가지로 최종 파싱에서 자신의 `</tool_call>`로 끝나므로 뒤의 텍스트는 `content`에 남고, tools가 선언된 경우 스트림은 최종 응답이 다듬는 것과 같이 첫 보이는 텍스트 앞의 공백을 제거합니다. `<tool_call>`로 감싼 호출의 인자 안에 문자 그대로 쓰인 `</tool_call>`(Functionary 또는 Qwen3-Coder 본문)은 최종 파싱에서 블록을 끝냅니다. 스트림과 Hermes JSON 호출에서 이미 그랬던 것과 같으므로, 그러한 호출은 예전에 파싱되던 지점에서 잘립니다. Qwen4는 철자로 쓰인 마커를 파싱 전에 마스킹하므로 영향을 받지 않습니다. #4082 이후 비스트리밍 `content`는 모든 라우트와 모든 tool-call 포맷에서 전체 응답에 대해 스트림의 필터를 실행해 만들어지므로, 스트리밍 클라이언트가 받는 텍스트와 같습니다. 이제 스트림은 `tools`가 없는 요청에서도 첫 보이는 텍스트 앞의 공백을 제거하며, 비스트리밍 응답은 항상 이를 다듬어 왔습니다. CLI의 일반 completion 렌더링은 변하지 않습니다. 보이는 텍스트가 있는 assistant prefill을 이어 가는 요청(Chat Completions 또는 Responses의 후행 assistant 메시지, `echo`가 있든 없든 Anthropic Messages prefill, 단일 노드, in-process 또는 라우터 경유)은 이미 content를 시작했으므로, 연속의 선두 공백은 두 경로에서 유지됩니다. prefill이 `"Hello"`이면 `" world"`가 되며, 이전에는 비스트리밍 응답이 `"world"`를 반환했습니다. 비어 있거나 공백뿐인 prefill은 해당하지 않습니다. 위의 unprimed 단독 `</think>` 잘라내기만이 유일한 예외입니다. 전체 규칙은 `docs/supported-models.md`를 참조하십시오.
+
+**스트리밍된 호출과 최종 응답**(#4084). 스트리밍 클라이언트는 비스트리밍 응답이 반환하지 않을 tool call을 결코 받지 않습니다. 최종 파싱은 응답을 증분 호출 스트리머로 재생하며, 포맷 디스패처가 스트림이 이미 보낸 호출을 버리거나 그 완전한 인자를 다르게 읽으면(예: 호출 뒤의 텍스트가 응답을 다른 패밀리에 넘기는 경우, `[TOOL_CALLS]` 호출 뒤의 Harmony 헤더) 스트림이 보낸 호출이 두 경로의 응답 호출이 됩니다. 한 포맷으로 쓰인 응답은 영향을 받지 않습니다. 이름이 지정된 `tool_choice`에서는 스트림이 선택된 함수의 호출만 보내므로 그 호출만 최종 파싱을 구속합니다. 혼합 포맷 응답이 나중 포맷에서 선택된 호출을 명시하면 두 경로 모두에서 여전히 반환됩니다. bare JSON(마커 없는 `{"name": ..., "parameters": ...}`, Llama 3.x가 쓰는 형태)은 전체 응답일 때만 호출이며 이는 생성이 끝날 때 알 수 있으므로, 더 이상 증분으로 스트리밍되지 않습니다. 최종 tool-call 청크에서 완전한 형태로 도착합니다. `<|python_tag|>` 호출은 여전히 스트리밍됩니다. 스트림 필터는 아직 `<|message|>`를 기다리는 헤더 앞에서 미결정 `<function=` 오프너를 보류하므로 `content`가 더 이상 조각이 잘린 위치에 좌우되지 않습니다. `echo: true`로 에코된 assistant prefill은 두 경로 모두에서 리터럴 텍스트입니다. 응답 필터는 계속되는 텍스트로 취급하여 그 뒤에서 시작하며, 이전에는 비스트리밍 응답이 prefill을 필터에 통과시켰습니다(다듬고 마커를 읽음). 보이는 텍스트가 있는 prefill 뒤에서 전체가 하나의 bare JSON 호출인 연속은 여전히 `content` 없는 호출입니다. Qwen4에서는 마커를 철자로 쓰지 않은 비스트리밍 응답이 이제 제어 토큰 출처를 유지하므로, 그 안의 다른 패밀리 마크업은 스트림과 마찬가지로 텍스트이며, stop 문자열에 `<` 또는 `>`가 있는 요청은 스트림에서 이미 그랬던 것처럼 비스트리밍 응답에서 텍스트 매칭을 사용합니다. 실패한 Responses 실행은 prefill 연속의 선두 공백을 메시지 텍스트에 유지합니다. unprimed 단독 `</think>` 잘라내기는 여전히 유일한 content 예외입니다. 알려진 호출 예외가 하나 있습니다. 다른 패밀리의 마크업이 인자가 하나의 JSON 값을 이루기 전에 끊은 스트리밍 호출(`<function=f><parameter=a>1</parameter>` 뒤에 Harmony 헤더가 이어짐)은 어느 경로에서도 호출이 아니지만, Chat 스트리밍 클라이언트는 이전과 같이 이미 부분 `tool_calls` delta를 받습니다. Responses는 그 항목을 `incomplete`로 닫습니다.
+
+**출력 한도로 잘린 호출**(`finish_reason: "length"`)은 위의 JSON 계열에 대해 비스트리밍 응답과 스트림 모두에서 반환됩니다(#4019). `arguments`는 응답이 끝나는 공백을 포함해 스트림이 보낸 것과 같은 텍스트이므로(#4040) 유효한 JSON이 아닐 수 있습니다(`{"city": "Pa`). 서버는 두 모드 모두에서 `finish_reason`을 `length`로 유지하므로, 클라이언트는 호출을 실행하기 전에 이를 확인해야 합니다. 인자가 객체에 도달하지 못한 호출(`<tool_call>{"name": "get_weather"`)은 반환되지 않습니다. Responses MCP 루프는 길이 제한 턴의 호출을 실행하지 않으며, 프로세스 내 채팅 턴(CLI REPL과 `mlxcel run`)은 그러한 턴에 대해 `tool_calls` 대신 `length`를 보고합니다.
 
 Hermes(그리고 이를 통해 파싱하는 Granite), Mistral, Llama 3에서 객체 값의 `arguments`는 스트리밍이든 아니든 어디서나 재직렬화한 것이 아니라 모델이 출력한 원본 JSON 텍스트입니다. 키 순서, 공백, 숫자 형식이 유지됩니다. 이전 릴리스가 파싱된 객체를 재직렬화했던 것과 다른 변경입니다. 클라이언트는 `arguments`를 JSON으로 파싱해야 하며 표준 형태와 바이트 단위로 비교해서는 안 됩니다. 스트리머는 요청을 panic시키지 않습니다. 스캐너 panic은 잡혀서 그 조각이 버려지고, 가장 최근 호출의 전송 텍스트는 클라이언트가 받은 상태로 되돌려지며, 응답 나머지의 스트리밍은 중단되고 생성 종료 시점의 파싱이 보내지 않은 나머지를 한 청크로 보냅니다.
 

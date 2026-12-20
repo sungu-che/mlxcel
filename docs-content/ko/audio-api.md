@@ -11,8 +11,9 @@
 | POST | `/v1/audio/speech` | 텍스트 음성 변환: JSON 본문을 입력받아 바이너리 WAV를 출력합니다. |
 | POST | `/v1/audio/transcriptions` | 음성 텍스트 변환: `multipart/form-data`를 입력받아 JSON 텍스트를 출력합니다. |
 | POST | `/v1/audio/translations` | 영어 출력의 음성 텍스트 변환: 전사와 동일한 multipart 형식입니다. |
+| POST | `/v1/audio/music` | 설명과 가사로 음악을 생성합니다: JSON 본문을 입력받아 WAV를 출력하며, `"stream": true`이면 노래가 작성되는 동안 PCM을 스트리밍합니다. `--music-model`로 제공합니다. [Music generation](music-generation.md)을 참조하십시오. |
 
-`/v1` 접두사가 없는 별칭 경로도 마운트됩니다: `/audio/speech`, `/audio/transcriptions`, `/audio/translations`.
+`/v1` 접두사가 없는 별칭 경로도 마운트됩니다: `/audio/speech`, `/audio/transcriptions`, `/audio/translations`, `/audio/music`.
 
 ## 구현 소스 맵
 
@@ -22,6 +23,11 @@
 | `src/server/audio_worker.rs` | `AudioWorker`와 `AudioEngine`: 오디오 모델을 로드하고 실행하는, MLX를 소유한 전용 스레드. |
 | `src/server/whisper_stt.rs` | `WhisperSttProvider`: WAV 리더와 Whisper 프런트엔드를 `AudioModelProvider` 접점에 연결합니다. |
 | `src/server/kokoro_tts.rs` | `KokoroTtsProvider`: g2p 프런트엔드와 Kokoro 음향 모델을 `AudioModelProvider` 접점에 연결합니다. |
+| `src/server/music_model.rs`, `src/server/routes/music.rs` | `AudioWorker` 위에서 동작하는 음악 모델과 그 라우트. |
+| `src/server/audio_reply.rs` | worker에서 클라이언트로 가는 제한된 응답: 바이트 청크, backpressure, 느린 클라이언트에 대한 제한. 음악은 스트리밍 PCM과 완성된 WAV에 이를 사용합니다. |
+| `src/audio/crossfade_timeline.rs` | 스트리밍 오디오(음악 생성)의 윈도 및 crossfade 관리. |
+| `src/audio/loudness.rs` | `LoudnessMeter`: 48 kHz에서의 BS.1770 integrated loudness, 그리고 `LoudnessGain`: 목표까지의 게인(음악 생성). |
+| `src/audio/soft_clip.rs` | `SoftClip`: 4배 오버샘플링을 적용한 지수형 soft clip, in-place(음악 생성). |
 | `src/server/routes/audio.rs` | HTTP 핸들러, multipart 파서, 포맷 결정, 바이너리/JSON 응답 빌더. |
 | `src/server/types/request.rs` | `AudioSpeechRequest`, `AudioTranscriptionRequest`(스키마 참조). |
 | `src/server/types/response.rs` | `AudioTranscriptionResponse`, `ErrorResponse`(`not_implemented` 포함). |
@@ -30,6 +36,9 @@
 | `src/audio/snake.rs` | 공유 Snake 활성화(Kokoro, Qwen3-Omni code2wav, ACE-Music 디코더). |
 | `src/audio/direct_conv.rs` | MLX의 Winograd 경로를 피하는 공유 stride-1 2-D 합성곱(ACE-Music 디코더). |
 | `src/audio/overlap_chunks.rs` | 긴 프레임 시퀀스를 겹치는 chunk 단위로 디코딩하기 위한 공유 계획(ACE-Music 디코더). |
+| `src/musicgen/stage_decode.rs` | `StageModel`과 `TextCodec` trait 뒤에서 텍스트 스테이지 하나를 샘플링하는 공유 로직(ACE-Music 언어 모델). |
+| `src/musicgen/stage_draft.rs` | DSpark drafter를 사용하는 이러한 스테이지의 공유 drafted round(ACE-Music 언어 모델). |
+| `src/musicgen/python_text.rs`, `src/musicgen/yaml_fields.rs` | Python 문자열 규칙과 span이 있는 텍스트로 읽는 YAML 필드(ACE-Music plan 및 score). |
 | `src/audio/whisper_mel.rs` | Log-mel 프런트엔드: STFT, Slaney mel 필터뱅크, 정규화, 16 kHz 리샘플러. |
 | `src/server/app.rs` | 라우트 등록과 `AUDIO_MAX_UPLOAD_BYTES`(25 MiB) 본문 제한 레이어. |
 
@@ -197,7 +206,7 @@ mlxcel 전용 라우트입니다. llama-server는 이를 마운트하지 않으�
 
 - **요청별 타임아웃**(`--audio-request-timeout-secs`, 환경 변수 `MLXCEL_AUDIO_REQUEST_TIMEOUT_SECS`, 기본값 `120`). 호출자는 최대 이 시간만큼 워커 응답을 기다린 뒤 구조화된 `504`를 반환합니다. 타임아웃은 호출자의 블로킹 스레드를 해제하지만 워커에서 진행 중인 모델 작업을 취소하지는 않습니다(단일 워커는 한 번에 하나의 요청만 안전하게 처리할 수 있음). 워커가 결국 작업을 마치면 그 응답은 조용히 버려집니다. `0`은 즉시 타임아웃되는 대신 기본값으로 폴백합니다.
 
-두 설정 모두 공유 워커에 적용되므로 STT(Whisper)와 TTS(Kokoro) 경로를 함께 다룹니다.
+두 설정 모두 공유 워커에 적용되므로 STT(Whisper)와 TTS(Kokoro) 경로를 함께 다룹니다. 음악 모델은 자체 워커에서 실행되며, 같은 큐 제한과 별도의 타임아웃(`--music-request-timeout-secs`, 기본값 `1800`)을 사용합니다. 타임아웃되거나 클라이언트를 잃은 음악 요청은 취소됩니다. `"stream": true`이면 노래가 작성되는 동안 응답이 raw PCM으로 나가며, 너무 느리게 읽는 클라이언트는 끊깁니다. [Streaming](music-generation.md#streaming)을 참조하십시오.
 
 ## 장애 격리
 

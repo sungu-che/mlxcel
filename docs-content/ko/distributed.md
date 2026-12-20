@@ -635,6 +635,28 @@ router는 다운으로 표시된 노드를 다시 probe합니다(500 ms connect 
 
 프런트는 채팅 및 텍스트 completion만 서비스합니다. `POST /v1/responses`는 백그라운드 모드를 포함하여 Responses API 요청을 서빙 노드로 보내라는 안내와 함께 400을 반환합니다. [`responses-api.md`](responses-api.md#서빙-역할)를 참고하십시오.
 
+### 선택적 NIXL 호스트 핸드오프
+
+기본 provider인 `tcp`는 Python 설치가 필요 없습니다. 선택적 provider는 네이티브 prefill과 decode worker 사이의 KV 페이로드 경로만 바꿉니다. 이는 성능 모드가 아니라 **단일 신뢰 호스트**를 위한 정합성 프로파일입니다. 각 전송은 수명이 짧은 Python 프로세스 두 개를 시작합니다.
+
+**신뢰 경계:** 클러스터 핸드셰이크와 암호화된 프레임 스위트는 등록 디스크립터를 포함한 제어 메시지를 보호합니다. 그러나 UCX 트래픽을 인증하거나 암호화하지는 **않습니다**. 모든 로컬 프로세스와 클러스터 구성원이 신뢰할 수 있고 다른 테넌트로부터 격리된 환경에서만 이 프로파일을 실행하십시오. 등록 메타데이터는 메모리에 대한 접근 권한을 부여하므로 로그에 남기거나 전달하지 마십시오. 페이로드 다이제스트는 손상을 감지할 뿐 악의적인 클러스터 구성원을 감지하지는 않습니다.
+
+[localhost의 프로세스 세 개 예시](CONTINUOUS_BATCHING.md#예시-localhost의-프로세스-세-개)를 따라 두 worker에 같은 체크포인트와 paged 저장소를 사용하십시오. 라우터는 그대로 둡니다. 모든 역할 연결에 숫자 루프백 주소를 쓰고, 클러스터 시크릿 파일을 공유하며, 기본 암호화 프레임 스위트를 사용하십시오. prefill과 decode 프로세스에 다음을 설정합니다.
+
+```bash
+export MLXCEL_NIXL_PYTHON=/opt/nixl/bin/python
+export MLXCEL_HANDOFF_PROVIDER=nixl
+```
+
+전용 가상 환경 **안의** 절대 경로 인터프리터를 가리키십시오. 헬퍼는 격리된 Python과 깨끗한 환경으로 실행됩니다. 고정된 프로파일은 Linux aarch64, CPython 3.12, `nixl-cu13==1.6.0`, NumPy 2.2.6, PyTorch 2.10.0+cpu를 사용합니다. 헬퍼는 메모리를 등록하기 전에 매핑된 UCX 플러그인과 libucp 1.23.0을 `scripts/nixl_handoff.py`의 SHA-256 값과 대조합니다. 같은 릴리스의 다른 wheel을 포함해 빌드가 다르면 이 검사에 실패할 수 있습니다.
+
+- `nixl`은 짝이 맞는 피어를 요구합니다. `prefer-nixl`은 이 릴리스의 TCP 전용 worker와 협상할 때, 또는 페이로드가 NIXL 한도를 넘지만 TCP 한도 안일 때 TCP를 허용합니다. 옵트인하기 전에 양쪽 worker를 업그레이드하십시오. 어느 모드도 실패한 등록이나 부분 읽기를 TCP로 재시도하지 않습니다.
+- grant는 전송 피어, 수신자 epoch, 요청, 시도, 레이아웃, 페이로드 크기와 다이제스트를 바인딩합니다. 수신 측은 미해결 등록 전송을 한 번에 하나만 허용하며, 최대 64 MiB이고 기존 프레임, 캐시, 총 admission 한도의 적용을 받습니다. 이는 페이로드 바이트를 제한할 뿐 RSS를 제한하지는 않습니다.
+- 소스 장치 펜스 이후 직렬화된 호스트 바이트는 파이프를 통해 등록된 DRAM 버퍼로 들어갑니다. 수신 측은 두 번째 DRAM 버퍼로 UCX READ를 발행합니다(`UCX_TLS=tcp,cuda_copy`, `UCX_NET_DEVICES=lo`). 완료된 뒤에야 헬퍼가 등록을 해제하고 바이트를 파이프로 worker에 돌려줍니다. worker는 grant와 다이제스트를 검증하고 KV를 복원한 뒤 동기화하고, 그다음 import를 확인 응답하고 decode를 스케줄링합니다. 이는 RDMA도 직접 GPU 전송도 아닙니다.
+- 취소된 읽기는 드레이닝하는 동안 예산을 유지합니다. 수신 측은 늦게 도착한 데이터를 버리고 용량을 돌려주기 전에 타임아웃된 리더를 거둡니다. 송신 측은 import 확인 응답까지 등록을 유지하거나 실패 시 헬퍼를 죽입니다. 다음 등록 전에 종료를 기다립니다. 헬퍼 버퍼는 풀링하지 않습니다. 실패 후에는 디스크립터를 재생하지 말고 새 요청으로 재시도하십시오.
+
+실제 경로를 확인하려면 같은 결정적 completion을 `tcp`와 `nixl`로 실행하십시오. decode에서 `RUST_LOG=info,mlxcel::distributed::disaggregated::native_handoff=debug`를 일시적으로 켜십시오. `native KV restored`의 출력과 바이트 수, BLAKE3 다이제스트를 비교하며, `tcp` 다음 `nixl-ucx-tcp-lo-dram`을 기대합니다. 이 로그는 비공개로 유지하십시오. 일치하는 다이제스트는 반복된 입력을 드러낼 수 있습니다. 복원 로그만으로 요청이 완료되었다고 단정할 수는 없습니다.
+
 ### 보안 및 신뢰 모델
 
 disaggregated 역할 transport 연결(router에서 prefill로, prefill에서 decode로, 그리고 router로 돌아오는 모든 결과

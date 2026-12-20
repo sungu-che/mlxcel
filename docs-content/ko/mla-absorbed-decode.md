@@ -62,9 +62,10 @@ DeepSeek V2는 fused 흡수 decode 커널이 실행되는 모든 곳(#3131)과 C
 
 | 측정 항목 | `MLXCEL_MLA_ABSORBED=0` (압축 해제) | 기본값 (흡수) | |
 |---|---|---|---|
-| decode, pp512/tg128 (중앙값 tok/s) | 165.7 | 170.8 | +3.1% |
-| decode, 2048 토큰 프롬프트, tg128 | 150.3 | 157.0 | +4.5% |
-| decode, 16384 토큰 프롬프트, tg128 | 68.7 | 100.9 | +47% |
+| decode, pp512/tg128 (6회 중앙값) | 171.3 | 168.5 | -1.7% |
+| decode, 2048 토큰 프롬프트, tg128 (4회 중앙값) | 150.9 | 153.5 | +1.8% |
+| decode, 16384 토큰 프롬프트, tg128 | 71.4 | 105.8 | +48% |
+| logit 트레이스, 불일치하는 확실한 위치 | 레퍼런스 | 315개 중 0개 | 1024 및 4096 뒤의 decode 폭 1 |
 
 `MLXCEL_MLA_ABSORBED=0`은 자신의 워크로드를 다르게 측정하는 사용자를 위해 압축 해제 레이아웃을 유지합니다. 같은 실행에서 항상 흡수하는 패밀리에서도 fused 커널을 종단 간으로 검증했습니다. kimi-vl-a3b-thinking-4bit(`deepseek_v3` decoder)에서 `absorbed_fused` 카운터는 1024 및 4096 토큰 뒤의 모든 decode step을 포함하고, `MLXCEL_MLA_FUSED_DECODE=0`과 비교한 trace는 확실한 위치 242개 중 0개에서 불일치하며, decode는 512 및 2048 토큰 모두에서 7% 더 빠릅니다. 행: [#3121 벤치마크 결과](benchmark_results/mla-absorbed-decode-cost-m5max-2026-11-16.md)와 [#3131 결과](benchmark_results/mla-absorbed-default-m5max-2026-11-16.md).
 
@@ -127,7 +128,7 @@ latent 캐시는 FP16 모드의 `KVCache`이며, 두 슬롯은 비대칭 텐서�
 | `keys` | `ckv` | `[B, 1, L, kv_lora_rank]` |
 | `values` | `kpe` | `[B, 1, L, qk_rope_head_dim]` |
 
-FP16 업데이트 경로는 이미 각 쪽의 head 차원을 자신의 shape에서 읽으므로 새로운 캐시 타입이 필요하지 않습니다. 이 점이 중요합니다. 진정으로 새로운 타입이면 패밀리를 SSM 하이브리드가 사용하는 `ModelOwnedSequenceState` 탈출구로 밀어 넣어야 하며, 이는 batching, paged decode 백엔드, 일반 prompt-cache 기증 경로의 비용을 치르게 합니다. 대신 `offset`, `live_start`, `trim`, `trim_front`, `nbytes`, `can_trim_prompt_cache`는 모두 latent 행에서도 기존 의미를 유지합니다.
+FP16 업데이트 경로는 이미 각 쪽의 head 차원을 자신의 shape에서 읽으므로 새로운 캐시 타입이 필요하지 않습니다. 이 점이 중요합니다. 진정으로 새로운 타입이면 패밀리를 SSM 하이브리드가 사용하는 `ModelOwnedSequenceState` 탈출구로 밀어 넣어야 하며, 이는 batching, paged decode 백엔드, 일반 prompt-cache 제공 경로의 비용을 치르게 합니다. 대신 `offset`, `live_start`, `trim`, `trim_front`, `nbytes`, `can_trim_prompt_cache`는 모두 latent 행에서도 기존 의미를 유지합니다.
 
 슬롯 할당은 `src/models/deepseek_v3.rs`가 항상 해 오던 것과 일치하므로, 공유 타입으로 fold된 V2와 V3의 기존 코드는 동일한 버퍼를 설명합니다.
 

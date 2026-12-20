@@ -34,7 +34,7 @@
 | `accelerate` | off | Apple Accelerate CPU BLAS 백엔드입니다(`mlxcel-core/accelerate`에 위임). macOS에서 표준입니다. |
 | `cuda` | off | NVIDIA CUDA GPU 백엔드입니다(`mlxcel-core/cuda`에 위임). NVIDIA 호스트에서 필수이며, 일반 빌드는 CPU 전용입니다(아래 함정 안내 참고). |
 | `rocm` | off | Linux와 Windows x86_64 MSVC의 AMD GPU 백엔드입니다(`mlxcel-core/rocm`에 위임). `src/lib/mlxcelverse/overlays/rocm/`의 ROCm overlay에서 빌드됩니다. `cuda` 또는 `metal`과 함께 사용할 수 없습니다. 0.8부터 지원됨; [AMD ROCm 기반 Linux](#amd-rocm-기반-linux)와 [AMD ROCm 기반 Windows](#amd-rocm-기반-windows)를 참고하십시오. |
-| `experimental-backend` | off | MLX가 아닌 compute 백엔드 seam 슬롯을 예약합니다(issue #338). 커널은 포함하지 않으며 런타임 dispatch도 추가하지 않습니다. 향후 MLX가 아닌 엔진(예: FuriosaAI RNGD)이 `ComputeBackend`를 구현할 플러그인 경계만 컴파일합니다. `select_backend()`는 여전히 MLX로 귀결됩니다. |
+| `experimental-backend` | off | MLX가 아닌 compute 백엔드 seam 슬롯을 예약합니다(issue #338). 커널은 포함하지 않으며 런타임 dispatch도 추가하지 않습니다. 향후 MLX가 아닌 엔진(예: FuriosaAI RNGD)이 `ComputeBackend`를 구현할 플러그인 경계만 컴파일합니다. `select_backend()`는 결국 MLX를 선택합니다. |
 | `xla-backend` | off | OpenXLA / StableHLO 백엔드 seam입니다(issue #449, [ADR 0004](adr/0004-compute-backend-session-seam-and-stablehlo-family.md)). `mlxcel-xla`를 가져오고 `Backend::Xla` / `Session::Xla` arm과 `MLXCEL_BACKEND=xla` 선택기를 컴파일하지만, 네이티브 실행 엔진은 포함하지 않습니다. 이 crate는 순수 Rust 스텁과 StableHLO 그래프 emitter로 이루어져 있어 CI에서 그대로 빌드됩니다. |
 | `xla-iree` | off | `xla-backend`에 실제 IREE 실행(`mlxcel-xla/iree`)을 더합니다. 사전 빌드된 IREE 런타임에 대해 C shim을 컴파일하고 번들된 prefill / decode_step 그래프를 구동합니다. 빌드 시점에 `IREE_DIST`(또는 아래의 소스 빌드 변수)가 필요하므로, CI나 릴리스 기본값이 아니라 로컬 / 선택적 빌드입니다. |
 | `xla-reference-diagnostics` | off | `xla-iree`에 `mlxcel-xla/diagnostics`를 더하여 네이티브 IREE 진단에서 device 중립 reference 캡처를 수행합니다. eager MLX 쪽은 기본 CPU 백엔드에 두고, IREE CUDA 소스나 빌드 트리 없이 IREE `local-task`를 검증합니다. `xla_gemma3_reference_check`와 `xla_molmo_reference_check` 예제를 gate합니다. |
@@ -60,7 +60,7 @@ cargo build --release --no-default-features --features metal,accelerate
 ### OpenXLA / StableHLO 백엔드 (`xla-backend`, `xla-iree`)
 
 XLA 경로는 두 단계로 나뉜 선택적 기능이며 Apple Silicon이나 CUDA 배포 빌드에는
-들어가지 않으므로, 해당 바이너리는 이를 전혀 컴파일하지 않고 seam은 MLX로 귀결됩니다.
+들어가지 않으므로, 해당 바이너리는 이를 전혀 컴파일하지 않으며 seam도 결국 MLX를 선택합니다.
 
 - `xla-backend`는 seam만 컴파일합니다. `Backend::Xla` / `Session::Xla` arm,
   `MLXCEL_BACKEND=xla` 선택, StableHLO 그래프 emitter입니다. 네이티브 툴체인이
@@ -731,7 +731,13 @@ SDK에 어떤 `--arch`의 커널 데이터가 없으면, 스크립트는 그 GPU
 
 ## AMD ROCm 기반 Linux
 
-**0.8부터 지원됨.** Linux에서의 AMD GPU 지원은 lablup/mlxcel#1802에서 추가되었고 lablup/mlxcel#1801에서 추적합니다. 소스 빌드만 지원합니다. 릴리스 아티팩트가 없으며, 저장소에 `ROCM_CI_ENABLED`가 설정되어 있지 않은 한 선택적 ROCm CI 작업은 비활성화되어 있습니다. 아래 나열된 공백은 미해결 상태입니다.
+**0.8부터 지원됨.** Linux에서의 AMD GPU 지원은 lablup/mlxcel#1802에서 추가되었고 lablup/mlxcel#1801에서 추적합니다.
+
+x86_64에서는 [최신 릴리스](https://github.com/lablup/mlxcel/releases/latest)가 `mlxcel-linux-x86_64-rocm.zip`(CLI)과 `mlxcel-server-linux-x86_64-rocm.zip`(서버)을 각각 `.sha256` 파일과 함께 제공합니다. 릴리스 작업은 자체 호스팅 `gfx1151` 러너에서 두 아카이브를 빌드하고 해당 GPU에서만 스모크 테스트합니다. 별도의 ROCm CI 작업은 저장소 변수 `ROCM_CI_ENABLED`가 `true`여야 합니다.
+
+호스트에는 hipRTC용 헤더가 있는 호환 ROCm 10 런타임, OpenBLAS(`libopenblas.so.0`, Debian/Ubuntu 패키지 `libopenblas0`), OpenSSL 3이 필요합니다. ROCm이 `/opt/rocm`에 설치되어 있지 않아도 됩니다. 로더는 `LD_LIBRARY_PATH`, 그다음 `$ORIGIN/../lib`, 그다음 릴리스 바이너리의 마지막 RUNPATH 항목인 `/opt/rocm/lib` 순으로 확인합니다. 라이브러리와 일치하는 헤더를 함께 제공하는 방법은 [런타임 번들](#런타임-번들)을 참조하십시오.
+
+다른 GPU 대상이거나 사전 빌드된 바이너리와 호환되지 않는 배포판에서는 아래 설명대로 소스에서 빌드하십시오.
 
 이 백엔드는 upstream MLX의 일부가 아닙니다. mlxcel은 [NripeshN/mlx](https://github.com/NripeshN/mlx/tree/rocm-support)(MIT)의 `rocm-support` 브랜치에서 ROCm 백엔드를 `src/lib/mlxcelverse/overlays/rocm/`로 vendor하고, Metal 및 CUDA 빌드가 사용하는 것과 같은 MLX pin 커밋 위에 이를 적용합니다. overlay의 구성은 [mlxcelverse](architecture.md#mlxcelverse-the-mlx-side-layer)를, mlxcel이 fork 위에 얹어 유지하는 변경 사항은 `src/lib/mlxcelverse/overlays/rocm/LOCAL_FIXES.md`를 참고하십시오.
 
