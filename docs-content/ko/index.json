@@ -46,6 +46,11 @@
       "titleKo": "Cascade attention (공유 프롬프트 접두사)"
     },
     {
+      "name": "choosing-a-checkpoint.md",
+      "slug": "choosing-a-checkpoint",
+      "titleKo": "체크포인트 선택"
+    },
+    {
       "name": "code-guidelines.md",
       "slug": "code-guidelines",
       "titleKo": "코드 수정 가이드라인"
@@ -141,9 +146,19 @@
       "titleKo": "모델 커버리지 분류(triage)"
     },
     {
+      "name": "mooncake-store.md",
+      "slug": "mooncake-store",
+      "titleKo": "Mooncake Store로 프롬프트 접두사 공유"
+    },
+    {
       "name": "mtp-policy-api.md",
       "slug": "mtp-policy-api",
       "titleKo": "적응형 MTP 정책 API (`/v1/internal/mtp-policy`)"
+    },
+    {
+      "name": "music-generation.md",
+      "slug": "music-generation",
+      "titleKo": "음악 생성"
     },
     {
       "name": "nemotron-voicechat.md",
@@ -169,6 +184,26 @@
       "name": "responses-api.md",
       "slug": "responses-api",
       "titleKo": "OpenAI Responses API 부분 지원 (`/v1/responses`)"
+    },
+    {
+      "name": "rocm-cohort-prefill.md",
+      "slug": "rocm-cohort-prefill",
+      "titleKo": "gfx1151에서 Gemma 4 코호트 프리필 (#3983)"
+    },
+    {
+      "name": "rocm-paired-benchmark.md",
+      "slug": "rocm-paired-benchmark",
+      "titleKo": "#3981을 위한 페어링된 ROCm 벤치마크"
+    },
+    {
+      "name": "rocm-qmm-sweep.md",
+      "slug": "rocm-qmm-sweep",
+      "titleKo": "ROCm QMM 프로젝션 스윕"
+    },
+    {
+      "name": "sensenova-loop-row-2794.md",
+      "slug": "sensenova-loop-row-2794",
+      "titleKo": "SenseNova-Loop-9B 2794행: bf16 분할 민감도 (#3961)"
     },
     {
       "name": "server-features.md",
@@ -199,6 +234,11 @@
       "name": "token-classification.md",
       "slug": "token-classification",
       "titleKo": "Token classification과 span extraction"
+    },
+    {
+      "name": "tuning-profiles.md",
+      "slug": "tuning-profiles",
+      "titleKo": "튜닝 프로파일"
     },
     {
       "name": "turbo-kv-cache.md",
