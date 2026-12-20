@@ -3,8 +3,8 @@
     "repo": "lablup/mlxcel",
     "ref": "main",
     "dir": "docs",
-    "commit": "b92634d8dbf745aa5f9b193d2d28945d7e2f789f",
-    "commitDate": "2026-12-19T00:41:10Z"
+    "commit": "163bbacad8ca7a8784f317ab8a869fa1c7499b3b",
+    "commitDate": "2026-12-19T17:54:16Z"
   },
   "files": [
     {
@@ -131,7 +131,7 @@
       "name": "kv-contents-reproducer-spec.md",
       "slug": "kv-contents-reproducer-spec",
       "title": "KV contents reproducer spec (#2778 criterion 1, second half)",
-      "size": 44769
+      "size": 52191
     },
     {
       "name": "llama-server-compat.md",
@@ -257,7 +257,7 @@
       "name": "server-features.md",
       "slug": "server-features",
       "title": "Server features and deployment guide",
-      "size": 52772
+      "size": 52853
     },
     {
       "name": "mooncake-store.md",
@@ -281,7 +281,7 @@
       "name": "temperature-0-block-history-flip.md",
       "slug": "temperature-0-block-history-flip",
       "title": "Temperature 0: plain decode versus block-built KV history (#2778)",
-      "size": 19172
+      "size": 20846
     },
     {
       "name": "f32-attention-widen-audit.md",
