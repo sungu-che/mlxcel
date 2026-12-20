@@ -229,6 +229,12 @@ Muse Glimmer가 이 규칙의 현재 예시입니다. 첫 번째 베이스라인
 
 `QuantizedMultiLinear::new`는 여전히 그 목록에 있으며, 두 생성자가 비슷해 보였기 때문에 그 차이를 정확히 짚어 둘 가치가 있습니다. 임베딩 생성자는 결함을 강제하는 시그니처 때문에 제거되었습니다. `biases` 인자를 요구하면 block-float 호출자가 자신의 체크포인트를 기술할 수 없었습니다. MLA 생성자는 `Option<biases>`를 받고 로더가 사용하는 것과 동일한 `infer_quantization_mode` 호출로 모드를 도출하므로(이슈 #1028), 로더가 기술할 수 있는 모든 plane 레이아웃을 기술할 수 있고 그것들과 모순되는 모드를 저장할 수 없습니다. 두 진입점은 또한 선언된 `group_size` / `bits` 쌍의 범위를 제한하는데, 이는 선언된 쌍을 텐서 shape에 대해 조정(reconcile)하지 않고 그대로 저장하는 유일한 공유 양자화 로더이므로 다른 곳보다 여기서 더 중요합니다.
 
+또한 `from_weights`는 텐서 자체를 검사합니다. packed 가중치는 `uint32`여야 하고, bias가 없는 plane은 그 shape가 MLX가 실행하는 block-float 레이아웃(mxfp4 32/4, nvfp4 16/4, mxfp8 32/8)을 나타내는 `uint8` scales를 가져야 합니다. 그 외의 것은 로드 오류입니다. 그렇지 않으면 MLX가 첫 MLA forward에서 프로세스를 중단시키기 때문입니다.
+
+KimiLinear의 private `MultiLinear`(Kimi K3와 GLM-5 Next가 공유)처럼 자체 per-head projection 타입을 유지하는 패밀리는 이 검사들을 반복하는 대신 `QuantizedMultiLinear::from_weights`를 통해 양자화 분기를 로드하고 필드를 옮깁니다(이슈 #4113).
+
+per-head MLA plane(`embed_q`, `unembed_out`)도 config 차원에 대해 검사됩니다. `MultiLinear::load_mla_pair`로 로드하거나, 직접 만든 plane에는 `MultiLinear::check_dims`를 호출하십시오. 그래야 head 수나 폭이 config와 다른 체크포인트가 첫 forward에서의 MLX 중단이 아니라 로드 오류가 됩니다(이슈 #4115).
+
 직접 해야 하는 것:
 
 - **패밀리 로컬 양자화 전문가 타입**: 양자화 변형을 만드는 분기에서 `switch_layers::validate_expert_quantization_params(prefix, group_size, bits)?`를 호출하십시오. 해당 분기에만 게이트를 두십시오. bf16 전문가 plane은 패킹이 없으며 선언된 어떤 쌍에서도 로드 가능해야 합니다.
@@ -236,6 +242,10 @@ Muse Glimmer가 이 규칙의 현재 예시입니다. 첫 번째 베이스라인
 - 쌍을 저장하고 MLX 양자화 연산에 넘기는 모든 **새로운 수작업 생성자**: 호출자를 신뢰하는 대신 실패 가능하게(fallible) 만들고 범위를 제한하십시오.
 
 악의적인 값을 `validate_quantization_params`를 직접 거치는 대신 실제 로더를 통해 구동하는 회귀 테스트를 추가하고, 모든 악의적 케이스에 긍정 대조군(positive control)을 짝지어 가드가 양자화된 모든 것을 거부함으로써 통과하는 일이 없도록 하십시오. `switch_layers::insert_stacked_quantized_expert_plane`과 `switch_layers::HOSTILE_QUANT_PARAMS`가 공유 테스트 픽스처입니다. 형태는 아무 `src/models/*_tests.rs` 가드 테스트를 보십시오.
+
+## Packed Plane Dtype
+
+packed 양자화 가중치 plane은 `uint32`여야 하고, bias가 없는(block-float: mxfp4, nvfp4, mxfp8) plane의 scales는 `uint8`이어야 합니다. 둘 중 하나라도 틀리면 MLX가 첫 forward에서 프로세스를 중단시키므로, 잘못 타입이 지정된 체크포인트는 로드 시점에 거부해야 합니다. `UnifiedLinear`, `QuantizedEmbedding`, `FusedQKVLinear`, `QuantizedMultiLinear`, `SwitchLinear`는 이미 이를 검사합니다. 자체적으로 양자화 plane을 만드는 패밀리 로컬 expert 또는 linear 로더는 `check_packed_weight_dtype`과 `check_block_float_scales_dtype`(`mlxcel_core::layers`에서 가져옴)을 호출하거나, stacked expert plane에는 `switch_layers::check_expert_plane_dtypes`를 호출하고, positive control과 함께 hostile-dtype 테스트를 추가해야 합니다.
 
 ## 회귀가 주로 발생하는 곳
 

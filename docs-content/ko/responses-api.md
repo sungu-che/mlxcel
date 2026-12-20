@@ -32,6 +32,7 @@ OpenAI Responses의 모든 기능을 완전히 구현한 것은 아닙니다.
 |--------|------|-------------|
 | POST | `/v1/responses` | 응답을 생성합니다: 비스트리밍, 스트리밍, 또는 백그라운드 작업(`background: true`, [백그라운드 모드](#백그라운드-모드) 참조). |
 | GET | `/v1/responses/{id}` | 저장된 응답을 조회하거나 백그라운드 응답을 폴링합니다. |
+| GET | `/v1/responses/{id}/input_items` | 이 턴에 저장된 입력을 나열합니다. 반환된 `data` 배열을 `input`으로 다시 전달하십시오. 목록의 `has_more`는 `false`이며, `first_id`와 `last_id`는 해당 항목에 id가 없으면 null입니다. |
 | GET | `/v1/responses/{id}?stream=true&starting_after=N` | 스트리밍 백그라운드 응답의 이벤트를 `sequence_number` `N` 이후부터 재생하고 이어서 추적합니다(`starting_after`가 없으면 모든 이벤트). [스트리밍과 재개](#스트리밍과-재개) 참조. |
 | DELETE | `/v1/responses/{id}` | 저장된 응답을 삭제합니다. 끝나지 않은 백그라운드 응답은 `400`을 반환하므로 먼저 취소하십시오. |
 | POST | `/v1/responses/{id}/cancel` | 백그라운드 작업 또는 진행 중인 foreground 스트림을 취소합니다. 백그라운드 작업은 전체 최종 Response 객체(`status: "cancelled"`)로 응답하며, 이는 이어지는 `GET`과 반복된 취소가 반환하는 객체와 같습니다. foreground 스트림은 최소한의 `{id, object, status: "cancelled"}` 봉투로 응답하고 `response.status`가 `cancelled`인 `response.completed`로 끝납니다. 저장된 뒤에는 반복된 취소가 저장된 객체를 반환합니다. 이미 끝난 응답은 `400 invalid_request_error`를 반환하고 결과를 유지합니다. [백그라운드 모드](#백그라운드-모드) 참조. |
@@ -42,9 +43,7 @@ OpenAI Responses의 모든 기능을 완전히 구현한 것은 아닙니다.
 `/responses`, `/responses/{id}`, `/responses/{id}/cancel`,
 `/responses/compact`, `/responses/input_tokens`.
 
-다음 OpenAI 스타일 인터페이스는 이 구현에서 **마운트되지 않습니다**.
-
-- `GET /v1/responses/{id}/input_items`
+`input_items` 라우트는 `/v1` 접두사가 필요합니다. 알 수 없는 응답에는 404를, 저장소가 비활성화된 경우에는 400을 반환합니다. `store: true`인 백그라운드 응답은 `queued` 또는 `in_progress` 상태에서 입력을 나열하며, `store: false`인 응답은 404를 반환합니다. 이 라우트는 항상 턴의 모든 항목을 저장된 순서대로 반환합니다. OpenAI 목록 파라미터 `limit`, `order`, `after`, `include`는 받아들이지만 무시합니다.
 
 ## 빠른 시작
 
@@ -79,7 +78,7 @@ with client.responses.stream(
 | `model` | 필수 | 서버가 허용하는, 로드된 모델의 별칭/경로와 일치해야 합니다. |
 | `input` | 지원 | 문자열 또는 타입이 지정된 입력 항목 배열. |
 | `instructions` | 지원 | system 스타일 메시지로 앞에 추가됩니다. `previous_response_id`를 통해 상속되지 않습니다. |
-| `tools` | function, `mcp` 옵트인 | `{"type":"function", ...}`는 항상 허용됩니다. `{"type":"mcp", ...}`는 서버가 `--mcp-tools`로 실행될 때 허용됩니다. [MCP 도구](#mcp-도구-서버-측-도구-루프)를 참조하십시오. |
+| `tools` | function, namespace, `mcp` 옵트인 | `{"type":"function", ...}`는 항상 허용됩니다. `{"type":"mcp", ...}`는 서버가 `--mcp-tools`로 실행될 때 허용됩니다. [MCP 도구](#mcp-도구-서버-측-도구-루프)를 참조하십시오. |
 | `tool_choice` | 지원 | `auto`, `none`, `required` 또는 이름이 지정된 함수. `required`와 이름 지정 형식은 단순히 허용되는 것이 아니라 강제됩니다. [Tool choice 강제](#tool-choice-강제)를 참조하십시오. |
 | `parallel_tool_calls` | 허용 | 기존 tool-call 처리로 전달됩니다. |
 | `text.format` | 부분집합 지원 | `text`와 `json_schema` 형태는 기존 구조화 출력 코드를 통해 처리됩니다. |
@@ -98,6 +97,8 @@ with client.responses.stream(
 | `truncation` | `disabled`만 가능 | `auto`를 포함한 다른 값은 400을 반환합니다. |
 | `service_tier` | 허용 | 그대로 반환되거나 무시됩니다. 스케줄링 티어는 구현되어 있지 않습니다. |
 | `context_management` | 부분집합 지원 | `[{"type":"compaction","compact_threshold":N}]`은 자동 compaction을 활성화합니다. [자동 compaction](#자동-compaction)을 참조하십시오. `[]` 또는 `null`이면 비활성화합니다. |
+
+namespace는 클라이언트 function을 묶습니다. 예를 들어 `{"type":"namespace","name":"ns","tools":[{"type":"function","name":"a"}]}`는 모델에 `ns__a`를 노출합니다. 반환되는 function call은 출력 한도에 도달한 경우에도 `name: "a"`와 `namespace: "ns"`를 가집니다. 이를 재생할 때 두 값을 모두 보존하십시오. 배열이 아닌 `tools` 값이나 같은 평탄화 이름에 대해 서로 다른 두 출처가 있으면 400 오류를 반환합니다.
 
 ## 입력 항목
 
@@ -179,6 +180,7 @@ BOS에서의 무조건 생성은 base 모델의 정당한 사용 사례이며, �
 
 mlxcel은 응답 본문에 OpenAI에 없는 소수의 필드를 추가합니다. 각 필드는 선택 사항이며 로드된 모델이 생성하지 않으면 생략됩니다(`skip_serializing_if`). 이 관례는 Chat Completions의 `reasoning_content`(vLLM을 따름)에서 시작되었으며, 이제 OpenRouter 스타일 클라이언트를 위해 기본적으로 동일한 `reasoning` 별칭도 함께 제공합니다. 이 별칭은 Chat Completions에 한정되며 `--reasoning-alias-field none` 또는 `MLXCEL_REASONING_ALIAS_FIELD=none`으로 비활성화할 수 있습니다. Responses API의 reasoning은 계속 고유의 `response.reasoning_text.delta` 이벤트를 사용하며 변경되지 않습니다. 이 확장 관례에는 다음도 포함됩니다.
 
+- 생성된 Response는 프롬프트, 캐시, 생성 토큰 수, 소요 시간, 속도, 그리고 십진수 GB 단위의 MLX `peak_memory`를 담은 `timings`를 보고합니다. `peak_memory`는 서버가 시작된 이후 프로세스 전체의 MLX 최고 수위 표시이며(모델 로드와 동시 요청 포함) 응답별 수치가 아닙니다. drafter가 실행된 경우에만 초안 카운터가 나타납니다. 저장된 응답은 이 블록을 보존하며, `response.completed`도 이벤트 수준에서 이를 전달합니다. 대기 중이거나 초기 객체에는 timings가 없습니다. 서버는 서버 측 MCP 도구 루프나 compaction 응답에 대해서는 단일 생성 timings를 보고하지 않습니다.
 - 비스트리밍 `POST /v1/chat/completions`의 `choices[0].message.florence2_result`
   (issue #1073): Florence-2 작업 응답의 구조화된 형태로, 로드된 모델이 Florence-2일 때만 존재합니다.
   `message.content`에는 CLI가 출력하는 것과 같은 사람이 읽을 수 있는 텍스트 응답이 담기고,
@@ -216,7 +218,9 @@ Reasoning은 message 항목보다 앞선 `reasoning` 출력 항목 안에서 `re
 
 Harmony(GPT-OSS) 응답은 tool call 유무와 관계없이 `analysis` 채널을 동일한 `reasoning` 출력 항목으로 드러내며, `usage.output_tokens_details.reasoning_tokens`는 그 reasoning 텍스트의 토큰 수로 스트리밍과 비스트리밍 요청에서 동일합니다. 여러 analysis 또는 `<think>` 구간은 두 응답 모드 모두에서 같은 스트리밍 필터를 통해 누적되며, 파서가 추가하는 구분자나 누락된 뒤쪽 구간이 없습니다. reasoning이 없는 응답에서는 0입니다.
 
-Function call은 `/v1/chat/completions`가 점진적으로 스트리밍하는 형식(Hermes / Qwen JSON, Mistral `[ARGS]` 및 JSON 리스트, Llama 3 JSON, Qwen3-Coder XML, DeepSeek-V4 DSML. `docs/server-features.md` 참조)에 대해 생성되는 동안 스트리밍됩니다. 호출의 이름이 완성되면 열려 있는 reasoning 또는 message 항목이 닫히고 `status: "in_progress"`와 빈 `arguments`를 가진 `function_call` 항목이 추가되며, 이후 `response.function_call_arguments.delta` 이벤트가 인자 조각을 실어 나릅니다. 생성이 끝나면 `response.function_call_arguments.done`과 `response.output_item.done`이 신뢰할 수 있는 파싱된 인자를 담고, 호출은 완료된 응답에서도 스트리밍된 `call_id`를 유지합니다. tool call을 파싱하는 스트리밍 요청에서 `response.completed`(그리고 `previous_response_id`를 위해 저장되는 사본)는 스트림이 보낸 항목들로 만들어집니다. 같은 항목 id와 `output_index` 순서, 각 message 구간은 자신만의 `message` 항목(호출 앞뒤의 산문은 두 항목), function call은 스트리밍된 `fc_` id, `call_id`, 파싱된 인자를 갖고, `output_text`는 message 구간들을 이어 붙인 것입니다. 스트리머가 조각 처리 중 panic하면 이를 격리하고 나머지 인자는 최종 파싱에서 전달됩니다. 비스트리밍 응답은 변하지 않습니다. Hermes, Granite, Mistral, Llama 3에서 객체 `arguments`는 재직렬화한 것이 아니라 모델이 출력한 원본 JSON 텍스트입니다. 최종 파싱이 확인하지 못한 스트리밍 호출은 응답 id와 함께 `warn` 수준으로 기록되고 `incomplete`로 닫히며, 이후 파싱된 호출은 별도 항목으로 내보내집니다. 다른 형식은 이전처럼 생성 이후 호출마다 `output_item.added` 하나, 인자 delta 하나, `.done`, `output_item.done`을 내보냅니다.
+`tools`를 선언한 요청에서 비스트리밍 응답도 스트림과 같은 bare-call 규칙으로 reasoning을 분리합니다(#4044). 응답을 소유한 bare `<function=` 또는 `<invoke name=` 호출 안의 `<think>...</think>` 블록은 그 호출의 인자로 남고 `reasoning` 항목이 되지 않으며, 프롬프트가 열린 thinking 블록을 미리 시작하지 않은 요청에서는 호출 인자 안의 단독 `</think>`도 인자 텍스트입니다. `tools`가 없는 요청은 닫는 마커에 같은 primed-state 규칙을 적용합니다(#4067). 스트림이 호출로 억제했지만 파싱이 거부하는 bare 블록, 예를 들어 단독 `</think>` 앞의 선언되지 않은 `<function=nope>`도 `reasoning` 항목이 아닙니다(#4072). `</function>` 없는 `<function=` 블록을 감싼 `<tool_call>`은 자신의 `</tool_call>`에서 끝나므로 그 뒤의 텍스트는 두 경로 모두에서 출력 텍스트의 일부이며, `tools`가 선언된 경우 스트림은 비스트리밍 응답이 다듬는 것과 같이 첫 출력 텍스트 앞의 공백을 제거합니다(#4078). `<tool_call>`로 감싼 호출의 인자 안에 문자 그대로 쓰인 `</tool_call>`(Functionary 또는 Qwen3-Coder 본문)은 최종 파싱에서 블록을 끝냅니다. 이는 스트림과 Hermes JSON 호출에서 이미 그랬던 것과 같으므로, 그러한 호출은 예전에 파싱되던 지점에서 잘립니다(Qwen4는 영향을 받지 않습니다. 철자로 쓰인 마커를 파싱 전에 마스킹하기 때문입니다). #4082 이후 비스트리밍 출력 텍스트는 전체 응답에 대해 스트림의 필터를 실행한 것이므로, 연결된 `response.output_text.delta` 이벤트와 일치합니다. `tools`가 없는 요청에서도 이제 스트림이 첫 출력 텍스트 앞의 공백을 제거합니다. 유일한 예외는 단독 `</think>`가 있고 호출 블록이 없는 unprimed 응답으로, 비스트리밍 텍스트는 닫는 마커 뒤에서 시작합니다.
+
+Function call은 `/v1/chat/completions`가 점진적으로 스트리밍하는 형식(Hermes / Qwen JSON, Mistral `[ARGS]` 및 JSON 리스트, Llama 3 JSON, Granite `<|tool_call|>` 리스트, Qwen3-Coder XML, DeepSeek-V4 DSML. `docs/server-features.md` 참조)에 대해 생성되는 동안 스트리밍됩니다. 호출의 이름이 완성되면 열려 있는 reasoning 또는 message 항목이 닫히고 `status: "in_progress"`와 빈 `arguments`를 가진 `function_call` 항목이 추가되며, 이후 `response.function_call_arguments.delta` 이벤트가 인자 조각을 실어 나릅니다. 생성이 끝나면 `response.function_call_arguments.done`과 `response.output_item.done`이 신뢰할 수 있는 파싱된 인자를 담고, 호출은 완료된 응답에서도 스트리밍된 `call_id`를 유지합니다. tool call을 파싱하는 스트리밍 요청에서 `response.completed`(그리고 `previous_response_id`를 위해 저장되는 사본)는 스트림이 보낸 항목들로 만들어집니다. 같은 항목 id와 `output_index` 순서, 각 message 구간은 자신만의 `message` 항목(호출 앞뒤의 산문은 두 항목), function call은 스트리밍된 `fc_` id, `call_id`, 파싱된 인자를 갖고, `output_text`는 message 구간들을 이어 붙인 것입니다. 스트리머가 조각 처리 중 panic하면 이를 격리하고 나머지 인자는 최종 파싱에서 전달됩니다. 비스트리밍 응답은 변하지 않습니다. 출력 한도에서 잘린 턴은 `incomplete` 상태가 되며, 그 안에서 끝나던 JSON 계열 호출은 스트림이 보낸 인자와 함께 나열되는데 이는 유효한 JSON이 아닐 수 있습니다. MCP 도구 루프는 그러한 호출을 실행하지 않습니다. Hermes, Granite, Mistral, Llama 3에서 객체 `arguments`는 재직렬화한 것이 아니라 모델이 출력한 원본 JSON 텍스트입니다. 최종 파싱이 확인하지 못한 스트리밍 호출은 응답 id와 함께 `warn` 수준으로 기록되고 `incomplete`로 닫히며, 이후 파싱된 호출은 별도 항목으로 내보내집니다. 다른 형식은 이전처럼 생성 이후 호출마다 `output_item.added` 하나, 인자 delta 하나, `.done`, `output_item.done`을 내보냅니다.
 
 ## 백그라운드 모드
 
@@ -309,7 +313,7 @@ OpenAI Python SDK에서는 `client.responses.create(..., background=True, stream
 
 한도가 모델별이므로 라우터는 단일 서버 용량의 최대 `--models-max` 배까지 보관할 수 있습니다: `--models-max` × (`--responses-store-max-bytes` + `--responses-background-max-jobs` × `--responses-background-event-log-bytes`). 기본값(모델 4개, 저장소 256 MiB, 작업 64개, 이벤트 로그 4 MiB)에서는 최악의 경우 4 × (256 MiB + 256 MiB) = 2 GiB이며, 백그라운드 생성 스레드는 최대 4 × 64 = 256개입니다. `--models-max 0`(무제한)은 모델 수 계수를 없애므로, 제한 없는 풀을 실행할 때는 모델별 저장소 플래그를 낮추십시오.
 
-- `GET`과 `DELETE /v1/responses/{id}`, 그리고 `POST /v1/responses/{id}/cancel`(및 `/responses/...` 별칭)은 `model`이 필요하지 않습니다. 라우터가 로드된 각 모델의 저장소에 그 id를 아는지 묻고, 알고 있는 모델로 요청을 전달합니다. 여기에는 `?stream=true`와 `starting_after`를 포함한 모든 형태의 retrieve가 포함되며, 저장된 foreground 응답, 취소되는 foreground 스트림, 백그라운드 작업 모두를 다룹니다. 따라서 OpenAI SDK의 `client.responses.retrieve(id)`, `.cancel(id)`, `.delete(id)`는 수정 없이 동작합니다.
+- `GET`과 `DELETE /v1/responses/{id}`, `GET /v1/responses/{id}/input_items`, 그리고 `POST /v1/responses/{id}/cancel`(및 `/responses/...` 별칭)은 `model`이 필요하지 않습니다. 라우터가 로드된 각 모델의 저장소에 그 id를 아는지 묻고, 알고 있는 모델로 요청을 전달합니다. 여기에는 `?stream=true`와 `starting_after`를 포함한 모든 형태의 retrieve가 포함되며, 저장된 foreground 응답, 취소되는 foreground 스트림, 백그라운드 작업 모두를 다룹니다. 따라서 OpenAI SDK의 `client.responses.retrieve(id)`, `.cancel(id)`, `.delete(id)`, `.input_items.list(id)`는 수정 없이 동작합니다.
 - 조회는 프로세스 내부에서 이루어지며 읽기 전용입니다. 저장된 응답의 LRU 위치를 갱신하지 않고, 모델을 로드하지 않으며, 로드된 모델(`--models-max`로 제한됨)에만 접근합니다. id는 무작위이므로 두 모델이 같은 id를 가지는 경우는 예상하지 않지만, 그런 일이 생기면 이름 순서상 첫 번째 모델이 응답합니다.
 - 로드된 어떤 모델도 모르는 id는 라우터의 `model name is missing from the request` 400 대신, 단일 모델 서버가 반환하는 것과 같은 본문인 `error.type: "not_found"`와 함께 `404`를 반환합니다.
 - `?model=<name>`은 여전히 동작하며 조회를 건너뜁니다. 지정된 모델이 답하며, 그 모델이 id를 보유하지 않으면 `404`를 반환합니다. 취소 경로에서 라우터는 JSON 본문의 `model`뿐 아니라 쿼리의 `?model=`도 받습니다.
@@ -519,7 +523,7 @@ mlxcel-server -m <model> --mcp-tools --mcp-servers-config mcp.json
 
 각 서버는 모델이 로드된 뒤 시작되고 그 도구가 나열됩니다. 시작하지 못하거나 도구를 나열하지 못한 서버는 다른 서버나 프로세스를 멈추지 않습니다. `warn` 수준으로 기록되며, 그 서버를 지정한 요청은 `error`가 있고 해당 서버의 도구는 없는 `mcp_list_tools` 항목을 받고, 그 요청이 서버를 다시 시작합니다. 종료되었거나, 시간 초과되었거나, 너무 크거나 잘못된 메시지를 보낸 자식은 종료되고 이를 필요로 하는 다음 호출이 새로 시작합니다. 한 서버에 대한 호출은 한 번에 하나씩 실행되며, 서버가 다른 호출을 끝내기를 `--mcp-tool-timeout`보다 오래 기다린 호출은 전송되지 않고 실패합니다. 동시에 최대 `--max-queue-depth`개의 도구 루프 응답이 실행되며(각각은 도구를 기다리는 동안 워커 스레드 하나를 점유합니다), 하나 더 오면 503을 받습니다.
 
-루프는 단일 노드의 단일 채팅 모델 로드를 필요로 합니다. 라우터 모드(`--models-dir`, `--models-preset`, 또는 모델 없는 `--webui`), `-m` 없는 `--image-model`, 그리고 모든 분산 실행(1보다 큰 `--tp-size`, `--pp-layers`, `--pp-auto`, `--pp-peer`, `--distributed-config`, `router`를 포함한 `--node-role`, `--peers`, `--prefill-peers`, `--decode-peers`, `--serving-bind`)은 해당 서버 경로가 MCP 런타임을 갖고 있지 않으므로, 충돌하는 플래그를 명시한 한 줄 메시지와 함께 시작 시 `--mcp-tools`를 거부합니다.
+루프는 단일 노드에 로드된 하나의 채팅 모델을 필요로 합니다. 라우터 모드(`--models-dir`, `--models-preset`, 또는 모델 없는 `--webui`), `-m` 없는 `--image-model` 또는 `--music-model`, 그리고 모든 분산 실행(1보다 큰 `--tp-size`, `--pp-layers`, `--pp-auto`, `--pp-peer`, `--distributed-config`, `router`를 포함한 `--node-role`, `--peers`, `--prefill-peers`, `--decode-peers`, `--serving-bind`)은 해당 서버 경로가 MCP 런타임을 갖고 있지 않으므로, 충돌하는 플래그를 명시한 한 줄 메시지와 함께 시작 시 `--mcp-tools`를 거부합니다.
 
 ### 요청
 

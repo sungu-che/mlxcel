@@ -26,7 +26,7 @@ d1-3B는 LFM2.5-VL-3B를 finetune한 모델로, 답변 슬롯의 다음 토큰 l
 - **모델 한도(400).** `instructions`가 없는 질문(``a question needs `instructions` ``), 2~10 레벨을 벗어난 score, `true`와 `false` 이외의 키를 가진 `bool` criteria, 단일 토큰 코드가 부족해진 choice, 그리고 체크포인트의 `text_config.max_position_embeddings`(d1-3B에서는 32768)보다 긴 프롬프트입니다. 길이는 state와 이미지 토큰을 한 번, 그리고 모든 질문을 더한 값으로 세며 `usage.input_tokens`가 보고하는 총계와 같습니다.
 - **여러 질문.** state와 그 이미지는 공유 trunk로 한 번 읽히고, 각 질문은 그것을 이어 자신의 행으로 처리되며, 길이가 비슷한 것끼리 batch로 묶입니다(가장 긴 것부터, 어떤 행도 자기 길이의 두 배 넘게 패딩되지 않음, batch당 최대 65536 패딩 토큰, trunk 포함). trunk, 단일 프롬프트, 또는 2048 토큰보다 넓은 행 batch는 2048 토큰 chunk로 읽힙니다. 질문이 하나이면 단일 pass입니다. `usage.input_tokens`는 trunk를 한 번, 그리고 모든 질문의 토큰을 더한 값입니다.
 - **이미지.** 각 이미지는 EXIF 방향에 따라 바로 세워지고 RGB로 변환되며, 면적이 1024 x 1024 픽셀을 넘으면 그 면적으로 bicubic 축소된 뒤, LFM2-VL 프로세서가 체크포인트 자체의 resize filter로 타일링합니다. parity fixture는 상한 이하의 이미지와 초과하는 이미지를 모두 포함합니다(`tests/fixtures/d1/reference.json`, 케이스 `cats`와 `cats_2x`).
-- **Parity.** `LiquidAI/d1-3B-MLX-8bit`에서 확률은 README 텍스트 및 COCO 이미지 예제에서 mlx-vlm과 2e-3 이내로 일치합니다(`src/decision/d1_tests.rs`). upstream은 bf16 추론이 PyTorch 레퍼런스 대비 확률을 최대 수 hundredth 움직이며 4-bit 변환은 그보다 더 움직인다고 보고합니다.
+- **Parity.** `LiquidAI/d1-3B-MLX-8bit`에서 확률은 README 텍스트 및 COCO 이미지 예제에서 mlx-vlm과 2e-3 이내로 일치합니다(`src/decision/d1_tests.rs`). upstream은 bf16 추론이 PyTorch 레퍼런스 대비 확률을 최대 수백 분의 몇까지 바꾸고 4-bit 변환은 그보다 더 바꾼다고 보고합니다.
 
 ```bash
 mlxcel decide -m LiquidAI/d1-3B-MLX-8bit --state "I was charged twice, please refund one." \
@@ -103,7 +103,7 @@ mlxcel decide -m LiquidAI/d1-omni-600M --audio voice.flac --state "Voice note fr
 - **Calibration.** 가중치 옆의 `calibration.json`이 `default` temperature(d1-2B는 1.3374, d1-Omni-2B는 3.383)와 bucket별 `temperatures`를 제공합니다: `noul`, `score:<levels>`, `choice:small`(옵션 3개까지), `choice:mid`(8개까지), `choice:large`(26개까지), `choice:inventory`(그 이상). 파일이 없으면 temperature 1이고, `tables`는 타입 지정 답변에 쓰는 것이지만 무시됩니다.
 - **Media.** 이미지는 RGB로 변환되며 면적이 `d1_vision_max_pixels`(두 체크포인트 모두 1,638,400, `D1_VISION_MAX_PIXELS`로 override 가능)을 넘으면 그 면적으로 bicubic 축소된 뒤 LFM3-VL processor에 들어갑니다. 각 이미지와 각 Omni 클립은 요청당 한 번 인코딩되어 묶인 모든 행의 자기 placeholder에 배치되고, 이미지가 먼저, 그 다음 클립이 옵니다. 오디오는 체크포인트 자체의 16 kHz log-mel front end와 encoder입니다. 비디오와 음성 질문은 범위 밖이며 거절됩니다.
 - **Model limits (400).** `multiple: true`인 choice(`d1 multiple-choice questions are not supported yet`), 텍스트 `instructions`이 없는 질문, 2~10 레벨을 벗어난 score입니다. 필요한 단일 토큰 형태가 없는 tokenizer는 upstream의 메시지로 internal error입니다. 공유 gate가 d1-2B의 오디오와 두 모델의 비디오, `multi_label`을 이미 거절합니다.
-- **Parity.** mlx-vlm이 이 Linux host에서 실행되지 않으므로 수치 parity fixture는 커밋되지 않았습니다. deterministic gate는 prompt 텍스트와 토큰 id, readout 그룹, README 티켓의 묶인 id와 group id와 slot, 손으로 만든 두 질문 mask, calibration bucket을 고정하며, forward와 답변 slot은 두 bf16 체크포인트에서 `mlxcel decide`(으)로 실행해 보았습니다. upstream은 bf16이 PyTorch 레퍼런스 대비 확률을 최대 수 hundredth 움직이고 4-bit 변환은 답을 바꾼다고 보고합니다. bf16 또는 8-bit를 사용하십시오.
+- **Parity.** mlx-vlm이 이 Linux host에서 실행되지 않으므로 수치 parity fixture는 커밋되지 않았습니다. deterministic gate는 prompt 텍스트와 토큰 id, readout 그룹, README 티켓의 묶인 id와 group id와 slot, 손으로 만든 두 질문 mask, calibration bucket을 고정하며, forward와 답변 slot은 두 bf16 체크포인트에서 `mlxcel decide`(으)로 실행해 보았습니다. upstream은 bf16이 PyTorch 레퍼런스 대비 확률을 최대 수백 분의 몇까지 바꾸고 4-bit 변환은 답을 바꾼다고 보고합니다. bf16 또는 8-bit를 사용하십시오.
 
 ```bash
 mlxcel decide -m models/d1-2b --state "I was charged twice. Please refund one charge." \

@@ -228,12 +228,21 @@ print(llm.chat(messages, max_tokens=128, temperature=0.3))
 
 ## 샘플링 파라미터
 
-`generate`와 `chat`은 OpenAI 샘플링 필드(`max_tokens`, `temperature`, `top_p`, `stop`, `seed`, `presence_penalty`, `frequency_penalty`, `logit_bias`, `response_format`)를 그대로 받습니다. 어떤 키워드를 OpenAI 최상위 필드로 보낼지는 설치된 `openai` SDK의 해당 엔드포인트 `create` 시그니처에서 읽으므로, SDK가 chat에서만 받는 필드(`response_format`, `top_logprobs`)는 `generate` / `stream`에서 `TypeError` 없이 요청 본문으로 전달됩니다. 이 completions 호출에서는 chat 형식의 `logprobs=True, top_logprobs=k` 조합을 `/v1/completions`가 받는 정수 `logprobs=k`로 바꿉니다. `model`, `prompt`, `messages`, `stream`은 클라이언트가 직접 정하므로 넘기면 `TypeError`가 납니다. OpenAI 스키마에 없는 서버 전용 노브(`top_k`, `min_p`, `top_n_sigma`, `typical_p`, `repetition_penalty`, DRY 설정, `xtc_probability` / `xtc_threshold`, vLLM 호환 루프 감지 필드 `max_pattern_size` / `min_pattern_size` / `min_count`)도 **`extra_body=`로 감쌀 필요 없이** 이름 그대로 넘기면 클라이언트가 요청 본문으로 전달합니다. `top_k`가 모델 어휘 크기 이상이면 llama-server와 동일하게 모든 토큰을 유지합니다(`0`과 같은 비활성 처리).
+`generate`와 `chat`은 OpenAI 샘플링 필드(`max_tokens`, `temperature`, `top_p`, `stop`, `seed`, `presence_penalty`, `frequency_penalty`, `logit_bias`, `response_format`)를 그대로 받습니다. 어떤 키워드를 OpenAI 최상위 필드로 보낼지는 설치된 `openai` SDK의 해당 엔드포인트 `create` 시그니처에서 읽으므로, SDK가 chat에서만 받는 필드(`response_format`, `top_logprobs`)는 `generate` / `stream`에서 `TypeError` 없이 요청 본문으로 전달됩니다. 이 completions 호출에서는 chat 형식의 `logprobs=True, top_logprobs=k` 조합을 `/v1/completions`가 받는 정수 `logprobs=k`로 바꿉니다. `model`, `prompt`, `messages`, `stream`은 클라이언트가 직접 정하므로 넘기면 `TypeError`가 납니다.
+
+OpenAI 스키마에 없는 서버 전용 노브(`top_k`, `min_p`, `top_n_sigma`, `typical_p`, `repetition_penalty`, DRY 설정, `xtc_probability` / `xtc_threshold`, vLLM 호환 루프 감지 필드 `max_pattern_size` / `min_pattern_size` / `min_count`, `ignore_eos`)는 요청 본문으로 전달됩니다. `top_k`가 모델 어휘 크기 이상이면 llama-server와 동일하게 모든 토큰을 유지합니다(`0`과 같은 비활성 처리).
+
+`xtc_probability`(`0.0`~`1.0`, 기본값 `0.0`, 비활성)는 매 step마다 XTC(Exclude Top Choices)가 `xtc_threshold`(`0.0`~`0.5`, 기본값 `0.1`)를 초과하는 확률을 가진 토큰들 중 가장 확률이 낮은 하나만 남기고 모두 제거할 확률입니다. 임계값은 원시 모델 분포가 아니라 `top_k`, `top_p`, `min_p`가 적용된 뒤 재정규화된 분포에 대해 검사하며, 이는 llama-server 체인과 일치합니다. 두 값 모두 `/v1/chat/completions`, `/v1/completions`, `/v1/responses`에서 검증되며, 범위를 벗어나면 생성 시작 전에 400을 반환합니다.
+
+`top_n_sigma`(기본값 `0.0`, 비활성)는 temperature / top-k / top-p / min-p 체인이 실행되기 전에 원시 logit이 행 최댓값의 N 표준편차 이내인 토큰만 남겨 고온에서 샘플링을 안정화합니다. OpenAI 형태 엔드포인트에서는 유한하고 `>= 0.0`이어야 하며(음수는 400), 네이티브 `/completion` 표기는 llama-server 호환성 매니페스트 항목과 함께 제공됩니다(#1436).
+
+`typical_p`(기본값 `1.0`, 비활성)는 locally typical sampling을 켭니다. surprisal이 행 엔트로피에 가장 가까운 토큰부터 전형성(typicality) 순서로, `typical_p` 확률 질량이 찰 때까지 토큰을 유지합니다. OpenAI 형태 엔드포인트에서는 유한하고 `(0.0, 1.0]` 안이어야 하며(아니면 400), 네이티브 `/completion` 필드는 llama-server의 무제한 스키마를 따라 범위를 벗어난 값이 있으면 명시적 비활성 형태로 해석합니다. 서버 전체 `--typical` / `--typical-p` 플래그는 요청이 필드를 생략했을 때 적용할 기본값을 설정합니다.
+
+#1436 이후 repetition, frequency, presence 페널티는 llama-server의 `repeat_last_n` 윈도우 의미론을 따릅니다. `repetition_context_size`(별칭 `repeat_last_n`)는 이를 마지막 N개 토큰으로 제한하고, `0`은 끄며, 필드가 없으면 서버 전체 `--repeat-last-n` 기본값 64를 사용합니다(이전에는 항상 전체 이력을 검사했습니다). DRY도 b10621 센티널을 채택합니다. `dry_penalty_last_n: 0`은 DRY를 끄고, CLI의 `-1`은 전체 이력을 검사하며, `1.0` 미만의 `dry_base`는 서버 기본값으로 폴백합니다. 서버 전체 기본값은 `top_n_sigma`(`--top-nsigma`, `-1.0` 또는 `0.0`은 비활성), XTC(`--xtc-probability`, `--xtc-threshold`), end-of-sequence 억제(`--ignore-eos`), 중지 문자열(`-r` / `--reverse-prompt`, 반복 가능)에도 있습니다. 임의의 서버 필드에 `extra_body={...}`를 명시적으로 넘길 수도 있으며, 거기서 설정한 값이 충돌 시 우선합니다.
 
 ```python
 llm.generate("Once upon a time", max_tokens=200, top_p=0.9, top_k=40, min_p=0.05)
-llm.generate("...", repetition_penalty=1.1, xtc_probability=0.1)
-llm.generate("...", extra_body={"some_future_knob": 1})  # 명시적으로 감싸는 형태도 동작합니다
+llm.generate("...", extra_body={"repetition_penalty": 1.1})
 ```
 
 ## 구조화 출력

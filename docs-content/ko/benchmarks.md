@@ -23,10 +23,6 @@
 
 측정하기 전에 바이너리가 소스 트리와 일치하는지 확인하십시오. `bench_decode.sh`는 실행 파일이 아니라 git에서 `mlxcel_commit`을 기록하므로, pull이나 rebase 이후 다시 빌드하지 않고 sweep을 실행하면 바이너리가 갖지 않은 출처 정보가 기록됩니다. 이제 하니스(harness)는 이 상태에서 실행을 거부하며, bisect 용도로는 `BENCH_ALLOW_STALE_BINARY=1`로 이를 우회할 수 있습니다.
 
-## `benchmark_results/data/` 아래에 보관할 항목
-
-보고서를 확인하거나 반복 재현하는 데 독자에게 필요한 것을 보관하십시오. 요약, 기계 판독 가능한 결과, 드라이버, 계측(instrumentation) 패치, 출처 정보가 여기에 해당합니다. 실행별 서버 로그, 빌드·포맷·린트 로그, 빈 캡처는 커밋하지 마십시오. `make verify-benchmark-raw-logs`가 이들을 실패로 처리합니다. 보고서가 이름으로 인용하거나 매니페스트에 색인하는 로그는 `scripts/ci/benchmark_raw_logs_allowlist.txt`에 넣으십시오. 실패한 시도의 증거는 32 KB 이하의 `.7z`로 저장할 수 있으며, 결론은 그 옆에 평문으로 적으십시오.
-
 ## decode tok/s 계산 방식
 
 `decode_tok_s`는 시간을 잰 decode 구간 안에서 생성된 토큰 수를 그 구간의 길이로 나눈 값입니다(issue #2929). 대부분의 경로는 첫 번째 토큰을 prefill의 일부로 샘플링하고 평가하므로, 그 토큰은 `prefill_ms`에 들어가고, 뒤따르는 decode 구간에는 나머지 N-1번의 forward step이 들어갑니다. 이 경로들은 N-1개의 토큰을 `decode_ms`로 나눕니다. 구간 안에서 모든 토큰을 생성하는 경로는 N을 나눕니다. 공통 헬퍼는 `mlxcel_core::generate::decode_tok_per_sec`이며, 모든 generation 경로의 통계가 이를 거칩니다.
