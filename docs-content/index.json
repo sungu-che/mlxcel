@@ -3,8 +3,8 @@
     "repo": "lablup/mlxcel",
     "ref": "main",
     "dir": "docs",
-    "commit": "163bbacad8ca7a8784f317ab8a869fa1c7499b3b",
-    "commitDate": "2026-12-19T17:54:16Z"
+    "commit": "203cd3704cc993df2eea9e5a4b99c820697f24f4",
+    "commitDate": "2026-12-21T08:35:16Z"
   },
   "files": [
     {
@@ -17,7 +17,7 @@
       "name": "architecture.md",
       "slug": "architecture",
       "title": "Architecture overview",
-      "size": 16904
+      "size": 18378
     },
     {
       "name": "audio-preprocessing.md",
@@ -59,7 +59,7 @@
       "name": "CONTINUOUS_BATCHING.md",
       "slug": "CONTINUOUS_BATCHING",
       "title": "Continuous batching and disaggregated serving",
-      "size": 152009
+      "size": 156031
     },
     {
       "name": "dense-prediction.md",
@@ -89,7 +89,7 @@
       "name": "environment-variables.md",
       "slug": "environment-variables",
       "title": "Environment variables",
-      "size": 404233
+      "size": 405682
     },
     {
       "name": "sparse-paged-decode.md",
@@ -119,7 +119,7 @@
       "name": "installation.md",
       "slug": "installation",
       "title": "Installation",
-      "size": 130605
+      "size": 130851
     },
     {
       "name": "kubernetes.ko.md",
@@ -131,13 +131,13 @@
       "name": "kv-contents-reproducer-spec.md",
       "slug": "kv-contents-reproducer-spec",
       "title": "KV contents reproducer spec (#2778 criterion 1, second half)",
-      "size": 52191
+      "size": 54160
     },
     {
       "name": "llama-server-compat.md",
       "slug": "llama-server-compat",
       "title": "llama-server compatibility boundary (b10621)",
-      "size": 168004
+      "size": 168265
     },
     {
       "name": "macos-memory.md",
@@ -203,7 +203,7 @@
       "name": "responses-api.md",
       "slug": "responses-api",
       "title": "OpenAI Responses API subset (`/v1/responses`)",
-      "size": 75178
+      "size": 76173
     },
     {
       "name": "rocm-paired-benchmark.md",
@@ -227,7 +227,7 @@
       "name": "releasing.md",
       "slug": "releasing",
       "title": "Releasing mlxcel",
-      "size": 3920
+      "size": 3941
     },
     {
       "name": "rocm-qmm-sweep.md",
@@ -257,7 +257,7 @@
       "name": "server-features.md",
       "slug": "server-features",
       "title": "Server features and deployment guide",
-      "size": 52853
+      "size": 55740
     },
     {
       "name": "mooncake-store.md",
@@ -275,13 +275,13 @@
       "name": "supported-models.md",
       "slug": "supported-models",
       "title": "Supported models",
-      "size": 496519
+      "size": 514052
     },
     {
       "name": "temperature-0-block-history-flip.md",
       "slug": "temperature-0-block-history-flip",
       "title": "Temperature 0: plain decode versus block-built KV history (#2778)",
-      "size": 20846
+      "size": 22440
     },
     {
       "name": "f32-attention-widen-audit.md",
@@ -311,7 +311,7 @@
       "name": "turbo-kv-cache.md",
       "slug": "turbo-kv-cache",
       "title": "TurboQuant KV cache",
-      "size": 68807
+      "size": 73798
     },
     {
       "name": "decisions.md",
