@@ -3,8 +3,8 @@
     "repo": "lablup/mlxcel",
     "ref": "main",
     "dir": "docs",
-    "commit": "203cd3704cc993df2eea9e5a4b99c820697f24f4",
-    "commitDate": "2026-12-21T08:35:16Z"
+    "commit": "cabc12e7c2bdfaeda91029f79191dd655623b781",
+    "commitDate": "2026-12-22T09:49:19Z"
   },
   "files": [
     {
@@ -17,7 +17,7 @@
       "name": "architecture.md",
       "slug": "architecture",
       "title": "Architecture overview",
-      "size": 18378
+      "size": 20598
     },
     {
       "name": "audio-preprocessing.md",
@@ -89,7 +89,7 @@
       "name": "environment-variables.md",
       "slug": "environment-variables",
       "title": "Environment variables",
-      "size": 405682
+      "size": 405969
     },
     {
       "name": "sparse-paged-decode.md",
@@ -275,7 +275,7 @@
       "name": "supported-models.md",
       "slug": "supported-models",
       "title": "Supported models",
-      "size": 514052
+      "size": 516188
     },
     {
       "name": "temperature-0-block-history-flip.md",
@@ -317,7 +317,7 @@
       "name": "decisions.md",
       "slug": "decisions",
       "title": "Typed decisions API and CLI",
-      "size": 44775
+      "size": 53388
     },
     {
       "name": "vision-model-scope.md",
