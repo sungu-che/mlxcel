@@ -3,8 +3,8 @@
     "repo": "lablup/mlxcel",
     "ref": "main",
     "dir": "docs",
-    "commit": "cabc12e7c2bdfaeda91029f79191dd655623b781",
-    "commitDate": "2026-12-22T09:49:19Z"
+    "commit": "9a89401dd4e975a45b09e4c7c9041f12ab8a4244",
+    "commitDate": "2026-12-23T09:31:13Z"
   },
   "files": [
     {
@@ -14,10 +14,16 @@
       "size": 15451
     },
     {
+      "name": "anthropic-messages.md",
+      "slug": "anthropic-messages",
+      "title": "Anthropic Messages API",
+      "size": 5551
+    },
+    {
       "name": "architecture.md",
       "slug": "architecture",
       "title": "Architecture overview",
-      "size": 20598
+      "size": 22317
     },
     {
       "name": "audio-preprocessing.md",
@@ -29,7 +35,7 @@
       "name": "benchmarks.md",
       "slug": "benchmarks",
       "title": "Benchmarks",
-      "size": 120106
+      "size": 121403
     },
     {
       "name": "block-diffusion.md",
@@ -59,37 +65,37 @@
       "name": "CONTINUOUS_BATCHING.md",
       "slug": "CONTINUOUS_BATCHING",
       "title": "Continuous batching and disaggregated serving",
-      "size": 156031
+      "size": 161250
     },
     {
       "name": "dense-prediction.md",
       "slug": "dense-prediction",
       "title": "Dense prediction",
-      "size": 31378
+      "size": 31381
     },
     {
       "name": "distributed.md",
       "slug": "distributed",
       "title": "Distributed inference",
-      "size": 63743
+      "size": 67636
     },
     {
       "name": "docker.ko.md",
       "slug": "docker.ko",
       "title": "Docker에서 mlxcel 실행하기",
-      "size": 21529
+      "size": 21579
     },
     {
       "name": "embeddings.md",
       "slug": "embeddings",
       "title": "Embeddings and reranking APIs and CLI",
-      "size": 72880
+      "size": 73026
     },
     {
       "name": "environment-variables.md",
       "slug": "environment-variables",
       "title": "Environment variables",
-      "size": 405969
+      "size": 414135
     },
     {
       "name": "sparse-paged-decode.md",
@@ -98,28 +104,16 @@
       "size": 19324
     },
     {
-      "name": "gelu-call-sites.md",
-      "slug": "gelu-call-sites",
-      "title": "GELU call sites and the upstream activation each one ports",
-      "size": 82154
-    },
-    {
-      "name": "rocm-cohort-prefill.md",
-      "slug": "rocm-cohort-prefill",
-      "title": "Gemma 4 cohort prefill on gfx1151 (#3983)",
-      "size": 12126
-    },
-    {
       "name": "image-generation.md",
       "slug": "image-generation",
       "title": "Image generation",
-      "size": 106180
+      "size": 106997
     },
     {
       "name": "installation.md",
       "slug": "installation",
       "title": "Installation",
-      "size": 130851
+      "size": 131943
     },
     {
       "name": "kubernetes.ko.md",
@@ -128,16 +122,22 @@
       "size": 21780
     },
     {
-      "name": "kv-contents-reproducer-spec.md",
-      "slug": "kv-contents-reproducer-spec",
-      "title": "KV contents reproducer spec (#2778 criterion 1, second half)",
-      "size": 54160
+      "name": "lang-bias.md",
+      "slug": "lang-bias",
+      "title": "Language bias",
+      "size": 26306
     },
     {
       "name": "llama-server-compat.md",
       "slug": "llama-server-compat",
       "title": "llama-server compatibility boundary (b10621)",
-      "size": 168265
+      "size": 169229
+    },
+    {
+      "name": "lora.md",
+      "slug": "lora",
+      "title": "LoRA adapters",
+      "size": 8060
     },
     {
       "name": "macos-memory.md",
@@ -155,7 +155,7 @@
       "name": "README.md",
       "slug": "README",
       "title": "mlxcel documentation layout",
-      "size": 10963
+      "size": 14943
     },
     {
       "name": "adding-models.md",
@@ -203,43 +203,43 @@
       "name": "responses-api.md",
       "slug": "responses-api",
       "title": "OpenAI Responses API subset (`/v1/responses`)",
-      "size": 76173
+      "size": 76346
     },
     {
-      "name": "rocm-paired-benchmark.md",
-      "slug": "rocm-paired-benchmark",
-      "title": "Paired ROCm benchmarks for #3981",
-      "size": 6807
+      "name": "openxla-backend.md",
+      "slug": "openxla-backend",
+      "title": "OpenXLA / IREE backend",
+      "size": 6470
+    },
+    {
+      "name": "prompt-cache.md",
+      "slug": "prompt-cache",
+      "title": "Prompt cache: design and operator guide",
+      "size": 30466
     },
     {
       "name": "python-client.md",
       "slug": "python-client",
       "title": "Python client",
-      "size": 22153
+      "size": 22233
     },
     {
       "name": "python-client.ko.md",
       "slug": "python-client.ko",
       "title": "Python 클라이언트",
-      "size": 22276
+      "size": 22356
     },
     {
       "name": "releasing.md",
       "slug": "releasing",
       "title": "Releasing mlxcel",
-      "size": 3941
-    },
-    {
-      "name": "rocm-qmm-sweep.md",
-      "slug": "rocm-qmm-sweep",
-      "title": "ROCm QMM projection sweep",
-      "size": 5033
+      "size": 4081
     },
     {
       "name": "docker.md",
       "slug": "docker",
       "title": "Running mlxcel in Docker",
-      "size": 18259
+      "size": 18309
     },
     {
       "name": "kubernetes.md",
@@ -248,16 +248,22 @@
       "size": 18344
     },
     {
-      "name": "sensenova-loop-row-2794.md",
-      "slug": "sensenova-loop-row-2794",
-      "title": "SenseNova-Loop-9B row 2794: a bf16 split sensitivity (#3961)",
-      "size": 9204
+      "name": "cli.md",
+      "slug": "cli",
+      "title": "Running models from the command line",
+      "size": 5081
+    },
+    {
+      "name": "model-surgery.md",
+      "slug": "model-surgery",
+      "title": "Runtime model surgery",
+      "size": 11057
     },
     {
       "name": "server-features.md",
       "slug": "server-features",
       "title": "Server features and deployment guide",
-      "size": 55740
+      "size": 56845
     },
     {
       "name": "mooncake-store.md",
@@ -269,31 +275,13 @@
       "name": "speculative-acceptance.md",
       "slug": "speculative-acceptance",
       "title": "Speculative-decoding acceptance rules",
-      "size": 24825
+      "size": 32828
     },
     {
       "name": "supported-models.md",
       "slug": "supported-models",
       "title": "Supported models",
-      "size": 516188
-    },
-    {
-      "name": "temperature-0-block-history-flip.md",
-      "slug": "temperature-0-block-history-flip",
-      "title": "Temperature 0: plain decode versus block-built KV history (#2778)",
-      "size": 22440
-    },
-    {
-      "name": "f32-attention-widen-audit.md",
-      "slug": "f32-attention-widen-audit",
-      "title": "The f32 attention widen audit",
-      "size": 12552
-    },
-    {
-      "name": "f32-promotion-audit.md",
-      "slug": "f32-promotion-audit",
-      "title": "The f32 promotion audit",
-      "size": 5076
+      "size": 531858
     },
     {
       "name": "token-classification.md",
@@ -305,7 +293,7 @@
       "name": "tuning-profiles.md",
       "slug": "tuning-profiles",
       "title": "Tuning profiles",
-      "size": 20332
+      "size": 20694
     },
     {
       "name": "turbo-kv-cache.md",
@@ -317,13 +305,19 @@
       "name": "decisions.md",
       "slug": "decisions",
       "title": "Typed decisions API and CLI",
-      "size": 53388
+      "size": 53412
     },
     {
       "name": "vision-model-scope.md",
       "slug": "vision-model-scope",
       "title": "Vision model scope",
-      "size": 15230
+      "size": 15233
+    },
+    {
+      "name": "vision-language-models.md",
+      "slug": "vision-language-models",
+      "title": "Vision-language models",
+      "size": 29428
     },
     {
       "name": "webui-integration-matrix.md",

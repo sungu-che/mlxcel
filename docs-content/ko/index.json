@@ -86,21 +86,6 @@
       "titleKo": "환경 변수"
     },
     {
-      "name": "f32-attention-widen-audit.md",
-      "slug": "f32-attention-widen-audit",
-      "titleKo": "f32 attention widen 감사"
-    },
-    {
-      "name": "f32-promotion-audit.md",
-      "slug": "f32-promotion-audit",
-      "titleKo": "f32 승격 감사"
-    },
-    {
-      "name": "gelu-call-sites.md",
-      "slug": "gelu-call-sites",
-      "titleKo": "GELU 호출 지점과 각 지점이 포팅하는 upstream activation"
-    },
-    {
       "name": "image-generation.md",
       "slug": "image-generation",
       "titleKo": "이미지 생성"
@@ -114,11 +99,6 @@
       "name": "kubernetes.md",
       "slug": "kubernetes",
       "titleKo": "Kubernetes에서 mlxcel 실행하기"
-    },
-    {
-      "name": "kv-contents-reproducer-spec.md",
-      "slug": "kv-contents-reproducer-spec",
-      "titleKo": "KV contents reproducer 명세 (#2778 기준 1, 후반부)"
     },
     {
       "name": "llama-server-compat.md",
@@ -186,26 +166,6 @@
       "titleKo": "OpenAI Responses API 부분 지원 (`/v1/responses`)"
     },
     {
-      "name": "rocm-cohort-prefill.md",
-      "slug": "rocm-cohort-prefill",
-      "titleKo": "gfx1151에서 Gemma 4 코호트 프리필 (#3983)"
-    },
-    {
-      "name": "rocm-paired-benchmark.md",
-      "slug": "rocm-paired-benchmark",
-      "titleKo": "#3981을 위한 페어링된 ROCm 벤치마크"
-    },
-    {
-      "name": "rocm-qmm-sweep.md",
-      "slug": "rocm-qmm-sweep",
-      "titleKo": "ROCm QMM 프로젝션 스윕"
-    },
-    {
-      "name": "sensenova-loop-row-2794.md",
-      "slug": "sensenova-loop-row-2794",
-      "titleKo": "SenseNova-Loop-9B 2794행: bf16 분할 민감도 (#3961)"
-    },
-    {
       "name": "server-features.md",
       "slug": "server-features",
       "titleKo": "서버 기능 및 배포 가이드"
@@ -224,11 +184,6 @@
       "name": "supported-models.md",
       "slug": "supported-models",
       "titleKo": "지원 모델"
-    },
-    {
-      "name": "temperature-0-block-history-flip.md",
-      "slug": "temperature-0-block-history-flip",
-      "titleKo": "Temperature 0: 일반 디코드 대 블록 기반 KV 히스토리 (#2778)"
     },
     {
       "name": "token-classification.md",
