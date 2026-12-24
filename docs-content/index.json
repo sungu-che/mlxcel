@@ -3,15 +3,15 @@
     "repo": "lablup/mlxcel",
     "ref": "main",
     "dir": "docs",
-    "commit": "9a89401dd4e975a45b09e4c7c9041f12ab8a4244",
-    "commitDate": "2026-12-23T09:31:13Z"
+    "commit": "29142e85449ee6bb40da84c5ff2525dc2882979f",
+    "commitDate": "2026-12-24T08:09:55Z"
   },
   "files": [
     {
       "name": "mtp-policy-api.md",
       "slug": "mtp-policy-api",
       "title": "Adaptive MTP policy API (`/v1/internal/mtp-policy`)",
-      "size": 15451
+      "size": 16222
     },
     {
       "name": "anthropic-messages.md",
@@ -65,7 +65,7 @@
       "name": "CONTINUOUS_BATCHING.md",
       "slug": "CONTINUOUS_BATCHING",
       "title": "Continuous batching and disaggregated serving",
-      "size": 161250
+      "size": 165439
     },
     {
       "name": "dense-prediction.md",
@@ -77,7 +77,7 @@
       "name": "distributed.md",
       "slug": "distributed",
       "title": "Distributed inference",
-      "size": 67636
+      "size": 74350
     },
     {
       "name": "docker.ko.md",
@@ -95,7 +95,7 @@
       "name": "environment-variables.md",
       "slug": "environment-variables",
       "title": "Environment variables",
-      "size": 414135
+      "size": 421980
     },
     {
       "name": "sparse-paged-decode.md",
@@ -215,7 +215,7 @@
       "name": "prompt-cache.md",
       "slug": "prompt-cache",
       "title": "Prompt cache: design and operator guide",
-      "size": 30466
+      "size": 30600
     },
     {
       "name": "python-client.md",
@@ -263,7 +263,7 @@
       "name": "server-features.md",
       "slug": "server-features",
       "title": "Server features and deployment guide",
-      "size": 56845
+      "size": 57856
     },
     {
       "name": "mooncake-store.md",
@@ -275,13 +275,13 @@
       "name": "speculative-acceptance.md",
       "slug": "speculative-acceptance",
       "title": "Speculative-decoding acceptance rules",
-      "size": 32828
+      "size": 36373
     },
     {
       "name": "supported-models.md",
       "slug": "supported-models",
       "title": "Supported models",
-      "size": 531858
+      "size": 537500
     },
     {
       "name": "token-classification.md",
