@@ -3,15 +3,15 @@
     "repo": "lablup/mlxcel",
     "ref": "main",
     "dir": "docs",
-    "commit": "29142e85449ee6bb40da84c5ff2525dc2882979f",
-    "commitDate": "2026-12-24T08:09:55Z"
+    "commit": "943b97c2fda69cb2638b4b9701edb600b4f44d88",
+    "commitDate": "2026-12-25T08:37:27Z"
   },
   "files": [
     {
       "name": "mtp-policy-api.md",
       "slug": "mtp-policy-api",
       "title": "Adaptive MTP policy API (`/v1/internal/mtp-policy`)",
-      "size": 16222
+      "size": 16877
     },
     {
       "name": "anthropic-messages.md",
@@ -23,7 +23,7 @@
       "name": "architecture.md",
       "slug": "architecture",
       "title": "Architecture overview",
-      "size": 22317
+      "size": 22336
     },
     {
       "name": "audio-preprocessing.md",
@@ -65,7 +65,7 @@
       "name": "CONTINUOUS_BATCHING.md",
       "slug": "CONTINUOUS_BATCHING",
       "title": "Continuous batching and disaggregated serving",
-      "size": 165439
+      "size": 176583
     },
     {
       "name": "dense-prediction.md",
@@ -77,7 +77,7 @@
       "name": "distributed.md",
       "slug": "distributed",
       "title": "Distributed inference",
-      "size": 74350
+      "size": 83072
     },
     {
       "name": "docker.ko.md",
@@ -95,7 +95,7 @@
       "name": "environment-variables.md",
       "slug": "environment-variables",
       "title": "Environment variables",
-      "size": 421980
+      "size": 424600
     },
     {
       "name": "sparse-paged-decode.md",
@@ -131,7 +131,7 @@
       "name": "llama-server-compat.md",
       "slug": "llama-server-compat",
       "title": "llama-server compatibility boundary (b10621)",
-      "size": 169229
+      "size": 169478
     },
     {
       "name": "lora.md",
@@ -209,7 +209,7 @@
       "name": "openxla-backend.md",
       "slug": "openxla-backend",
       "title": "OpenXLA / IREE backend",
-      "size": 6470
+      "size": 6860
     },
     {
       "name": "prompt-cache.md",
@@ -263,7 +263,7 @@
       "name": "server-features.md",
       "slug": "server-features",
       "title": "Server features and deployment guide",
-      "size": 57856
+      "size": 58376
     },
     {
       "name": "mooncake-store.md",
@@ -275,13 +275,13 @@
       "name": "speculative-acceptance.md",
       "slug": "speculative-acceptance",
       "title": "Speculative-decoding acceptance rules",
-      "size": 36373
+      "size": 37136
     },
     {
       "name": "supported-models.md",
       "slug": "supported-models",
       "title": "Supported models",
-      "size": 537500
+      "size": 542996
     },
     {
       "name": "token-classification.md",
@@ -299,7 +299,7 @@
       "name": "turbo-kv-cache.md",
       "slug": "turbo-kv-cache",
       "title": "TurboQuant KV cache",
-      "size": 73798
+      "size": 74302
     },
     {
       "name": "decisions.md",

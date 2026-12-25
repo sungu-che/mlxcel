@@ -172,7 +172,7 @@ or the full-model drafter (#2757): an ordinary smaller checkpoint, auto-detected
 when the directory carries no DFlash-family marker and no MTP `model_type`, or
 selected with `--draft-kind full-model`. The full-model drafter is the engine's
 token-only loop, the one `--prompt-lookup` runs, with the draft model's own KV
-caches rolled back next to the target's; it needs a drafter that shares the
+caches rolled back next to the target's; `--draft-block-size` is at most 64 for it (the prompt-lookup limit), and it needs a drafter that shares the
 target's tokenizer, and a draft vocabulary larger than the target's is refused
 before the load. Anything else fails before any drafter load, with an error
 naming `--draft-kind mtp`, `--draft-kind dflash`, `--draft-kind full-model` and
@@ -198,7 +198,7 @@ Gemma 4 assistant loader; `glm4_moe_lite` points at `mlxcel split-mtp`.
 Greedy exactness is the token-only loop's, which does not reach the bar the MTP
 and DFlash paths reach through their block-versus-chain probe: at temperature 0
 the stream is the target's own argmax at every position, but it is not guaranteed
-byte-identical to plain decode, and nothing gates on the difference. On CUDA,
+byte-identical to plain decode, and nothing gates on the difference, except on Qwen4-Exp (below). On CUDA,
 `MLXCEL_SDPA_DETERMINISTIC=1` makes the block byte-identical on the 4-bit dense
 decoders surveyed in #4324 (see the table below). On the
 M1 Ultra record for #2757, 32 of 36 real-pair runs matched plain decode. The other
@@ -210,9 +210,11 @@ A drafter's proposals cannot move the stream on their own, because the
 target decides every position from its own caches; a misaligned draft cache costs
 acceptance only. The sampled stream passes the chi-square and Markov guards.
 
+Qwen4-Exp (`qwen4_exp`, `qwen4_moe`) is the one gated family: it rewinds its own state, so both token-only drafters (prompt lookup and the full-model drafter, #2880 and #4426) first ask the block-versus-chain probe that MTP asks, at the widest block a round can verify, one row more than the proposal size (`--prompt-lookup-max-draft`, or `--draft-block-size`). When it declines, `mlxcel generate` stops with an error before loading a drafter, and the server logs a warning, turns the dispatch off, loads no drafter and serves classic decode. `MLXCEL_MTP_ALLOW_INEXACT=1` overrides the decline.
+
 ### Token-only verify blocks, per family
 
-Issue #3418 traced where a token-only verify block parts from single-token decode and decided each family by cost. Nothing gates on the result: prompt lookup and the full-model drafter run on every model they ran on before. Numbers and commands are in [speculative-exactness-followup-m3ultra-2026-11-25.md](benchmark_results/speculative-exactness-followup-m3ultra-2026-11-25.md).
+Issue #3418 traced where a token-only verify block parts from single-token decode and decided each family by cost. Nothing gates on the result for these families: prompt lookup and the full-model drafter run on every one they ran on before. Numbers and commands are in [speculative-exactness-followup-m3ultra-2026-11-25.md](benchmark_results/speculative-exactness-followup-m3ultra-2026-11-25.md).
 
 | Family | First difference | Decision |
 |--------|------------------|----------|
@@ -350,11 +352,12 @@ The base keys mean the same thing on a drafted request as on a classic one
 (#1592). `prompt_ms` covers queue wait plus the target prefill, and
 `predicted_ms` covers every verify round from the moment the prefill finished,
 so `predicted_per_second` is the drafted decode rate and is comparable to the
-classic figure for the same prompt. The burst runs to completion before it
-streams, so it stamps the first-token instant at its prefill end rather than
-when the finished tokens are replayed; before the fix that replay was the
-stamp, `prompt_ms` absorbed the whole burst, and `predicted_ms` reported the
-sub-millisecond replay (95000 tokens per second on a 96-token request). The
+classic figure for the same prompt. A burst streams its first token when the
+prefill ends and the others round by round (#4403), so the first-token instant
+is the moment the client gets it. Before #1592 the burst replayed the finished
+tokens at its end and took the stamp there, so `prompt_ms` absorbed the whole
+burst and `predicted_ms` reported the sub-millisecond replay (95000 tokens per
+second on a 96-token request). The
 first drafted request after startup also pays the drafter's disk load, which
 is a once-per-process cost and is excluded from every `timings` field; it
 stays on the `Drafter loaded` log line. See the `timings` note in
