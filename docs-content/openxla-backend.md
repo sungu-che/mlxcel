@@ -62,11 +62,13 @@ Compiled VMFB artifacts are cached per user under `${MLXCEL_CACHE_DIR:-$HOME/.ca
 
 On CUDA the prefill is compiled for the compute capability of the GPU that runs it, which lets its matmuls use the tensor cores. On a GB10 this made a 512-token prefill 10 times faster on Gemma 4 31B and 3.8 times faster on GLM-4.5-Air than IREE's default target; see [the measurements](benchmark_results/xla-cuda-prefill-gb10-2026-12-24.md).
 
+The prefill runs in chunks of 1024 tokens against the KV cache, so the number of graph calls follows the prompt and not the context capacity. The time and scratch memory of one call grow linearly with the capacity. Some model families still prefill in one pass over the whole capacity; the [crate README](../src/lib/mlxcel-xla/README.md#chunked-prefill) lists them with the reason. The memory and timings are in [the chunked prefill measurements](benchmark_results/xla-chunked-prefill-gb10-2026-12-25.md).
+
 ---
 
 ## Supported targets and quantization
 
-- **Targets**: CPU (`local-task`), NVIDIA CUDA (`cuda`), AMD ROCm/HIP (`hip`, qualified on `gfx1151` including single-sequence decode, ragged continuous batching via `XlaBatchEngine`, and HTTP serving) and Apple Silicon Metal (`metal`, development path).
+- **Targets**: CPU (`local-task`), NVIDIA CUDA (`cuda`), AMD ROCm/HIP (`hip`, qualified on `gfx1151` including single-sequence decode, ragged continuous batching via `XlaBatchEngine`, and HTTP serving) and Apple Silicon Metal (`metal`, development path). On Metal, a load is refused when the f32 token embedding, per-layer embedding or KV cache is larger than 4 GiB, or a stacked MoE expert weight larger than 3 GiB, because IREE addresses such a buffer wrong there. For the model families that still prefill in one pass, a long context capacity that is not a multiple of 16 is refused for a similar reason. This covers Gemma 4 31B, E2B and E4B at any size, and larger models at a high context capacity ([details](../src/lib/mlxcel-xla/README.md#buffers-over-4-gib-on-metal-issue-4452-2026-12)). Some MoE models and PLaMo 2 1B do not compile for Metal. Use the MLX backend in these cases.
 - **Quantization**: The loader resolves checkpoint quantization through the shared `mlxcel-model-spec` `QuantPlan` (affine 2-to-8-bit, MXFP4 and NVFP4 dequantized at load, plus packed in-graph affine and native 4-bit projection GEMV via `MLXCEL_XLA_QUANT=native` on HIP and single-sequence CUDA). MoE expert banks (affine or MXFP4) and the Gemma 4 E2B/E4B per-layer embedding table stay packed by default off Metal. Unsupported `quant_method` formats are refused by name before weights load.
 
 ---
